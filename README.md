@@ -603,3 +603,30 @@ refuses to overwrite an existing archive; scheduling and private cloud upload ar
 separate deployment responsibilities.
 
 Saved music metadata is permanent. See [JPLAY imports and independent metadata](PERSISTENT-METADATA.md) for MusicBrainz enrichment, offline reuse and local Discogs imports.
+
+### Optional album backgrounds and local listening counts
+
+Set `album_backgrounds_enabled` to `true` to use cached backgrounds under
+`album-backgrounds/` inside the bridge's private state directory. An image is
+named with the SHA-256 of its exact edition key, plus `.jpg`; this is the same
+edition key the bridge uses for its cover history (`local:…` or `qobuz:…`).
+The background is composed around the cover on the left and text on the lower
+right, with the focus in the upper right. Replacing a cached image triggers a
+re-render without deleting its album history.
+
+Paid generation is separately off by default. To opt in, set
+`album_background_generation_enabled` to `true`, list specific edition keys
+in `album_background_generation_editions`, and supply `OPENAI_API_KEY` to the
+service without committing it. Generate only for editions you explicitly
+approved. A single worker sends the approved title and artist to the image API;
+an optional, user-supplied portrait at `album-backgrounds/portraits/<same-hash>.jpg`
+is sent only for that edition. Use only artwork you have permission to use.
+An attempt marker prevents duplicate charges, including after an uncertain
+response. Removing that marker to retry is a manual choice.
+
+Set `playback_stats_enabled` to `true` to record position-confirmed UPnP
+listening events to `listening-stats.sqlite3` in the private state directory.
+The ledger stores salted track/album identifiers and timestamps, and can
+include genre and credits for local summaries. It is not uploaded by this
+feature. Neither option requires changing network or TV settings. Keep your
+state directory, listening history, credentials and images out of Git.

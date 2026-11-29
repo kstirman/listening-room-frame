@@ -13,6 +13,8 @@ import time
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 import layouts
+import album_backgrounds
+import listening_stats
 import timing
 import liner_notes
 import idle_photos
@@ -187,6 +189,20 @@ class Bridge:
             self.music_catalog.sync_documents(self.config, Path(__file__).parent)
         except Exception as error:
             LOG.warning('Music catalog import deferred: %s', type(error).__name__)
+        self.backgrounds = None
+        self.listening = None
+        if config.get('album_backgrounds_enabled') is True:
+            try:
+                self.backgrounds = album_backgrounds.Backgrounds(self.root, config)
+            except OSError as error:
+                LOG.warning('Album backgrounds unavailable: %s', type(error).__name__)
+        if config.get('playback_stats_enabled') is True and config.get('source', 'upnp') == 'upnp':
+            try:
+                self.listening = listening_stats.Observer(
+                    listening_stats.Ledger(self.root / 'listening-stats.sqlite3'), 10,
+                    config.get('poll_seconds', 3))
+            except (OSError, sqlite3.Error, ValueError) as error:
+                LOG.warning('Listening history unavailable: %s', type(error).__name__)
         self.auto_catalog = auto_catalog.Resolver(cache_path=self.music_catalog.path)
         self.independent_catalog = persistent_metadata.Resolver(
             self.music_catalog.path, enabled=config.get("musicbrainz_enabled", False))
@@ -281,6 +297,7 @@ class Bridge:
 
     def playback(self):
         self._media_fingerprint = 'missing'
+        self._listening_position = None
         if self.roon or self.sonos or self.spotify:
             status, metadata = (self.roon or self.sonos or self.spotify).playback()
             self._media_fingerprint = metadata.get('object_id', 'missing')
@@ -289,6 +306,7 @@ class Bridge:
         if status != 'PLAYING':
             return status, {}
         position = self.soap('GetPositionInfo')
+        self._listening_position = listening_stats.position(position.get('RelTime'))
         metadata = position.get('TrackMetaData')
         result = metadata_values(metadata) if metadata and metadata != 'NOT_IMPLEMENTED' else {}
         duration = timing.seconds(position.get('TrackDuration'))
@@ -900,6 +918,17 @@ class Bridge:
                 entry = self._evidence_transient
         else:
             image, title = self.root / 'current-cover.jpg', entry['title']
+        background = getattr(self, '_playing_background', None)
+        if background and entry:
+            try:
+                info = details or {}
+                title = info.get('display_album') or title
+                album_backgrounds.render(background, self.root / entry['cover'], title,
+                                         info.get('display_artist') or entry.get('artist', ''),
+                                         info, image, layouts)
+                return image, title
+            except (OSError, ValueError, TypeError, KeyError) as error:
+                LOG.warning('Album background render deferred: %s', type(error).__name__)
         if metadata.get('source') in ('roon', 'sonos') and entry:
             layouts.roon(self.root / entry['cover'], metadata[metadata['source'] + '_lines'], image, duration_seconds=(details or {}).get('duration_seconds'))
         elif details and details.get('work') and entry:
@@ -1330,6 +1359,15 @@ class Bridge:
         self.phase = 'playback-query'
         status, metadata = self.playback()
         self.observe_playback(status, metadata)
+        observer = getattr(self, 'listening', None)
+        identity = None
+        if observer is not None:
+            try:
+                identity = listening_stats.identity(metadata, self.config)
+                observer.observe(status, identity, getattr(self, '_listening_position', None),
+                                 metadata.get('duration_seconds'))
+            except (OSError, ValueError, sqlite3.Error) as error:
+                LOG.warning('Listening observation deferred: %s', type(error).__name__)
         if status != 'PLAYING':
             self.blocked_album = None
             if self.stopped_at is None:
@@ -1360,7 +1398,30 @@ class Bridge:
             return
         self.phase = 'metadata-lookup'
         details = self.details(metadata)
+        info = details or {}
+        withheld = info.get('_withheld', ())
+        if observer is not None and identity:
+            try:
+                if not withheld:
+                    observer.classify(listening_stats.dimensions(metadata, info))
+            except (OSError, ValueError, sqlite3.Error) as error:
+                LOG.warning('Listening categories deferred: %s', type(error).__name__)
         display_key = album + ':' + json.dumps(details, sort_keys=True, ensure_ascii=False)
+        self._playing_background = None
+        backgrounds = getattr(self, 'backgrounds', None)
+        if (backgrounds is not None and album.startswith(('local:', 'qobuz:'))
+                and metadata.get('source') not in ('roon', 'sonos', 'spotify')
+                and 'performer' not in withheld):
+            try:
+                self._playing_background = backgrounds.lookup(
+                    album, info.get('display_album') or metadata.get('album'),
+                    info.get('display_artist') or metadata.get('albumArtist') or metadata.get('artist'))
+                if self._playing_background:
+                    asset = self._playing_background
+                    display_key += f':landscape-v2:{asset.stem}:{asset.stat().st_mtime_ns}'
+            except (OSError, ValueError, RuntimeError) as error:
+                self._playing_background = None
+                LOG.warning('Album background lookup deferred: %s', type(error).__name__)
         display_changed = self.state.get('view') == 'photo' or self.state.get('display_key', album + ':null') != display_key
         now = time.monotonic()
         due = (now >= self.collage_until if self.collage_until is not None else now >= self.next_collage)

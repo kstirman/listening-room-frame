@@ -1,8 +1,26 @@
 # Listening Room Frame
 
-Display the album you're listening to on a Samsung The Frame TV, with a rotating collage of your 28 most recent albums. The TV stays in Art Mode while audio plays through your existing hi-fi.
+Turn a Samsung Frame in Art Mode into a record sleeve for the music playing on your hi-fi. Start a track from your usual controller and the cover fills the left side of the TV. Alongside it you can see the track title and, when credits are available, who played on that recording.
 
-A Python service reads playback information from a UPnP renderer, a selected Sonos room, an authorized Spotify account, or the experimental Roon extension, finds artwork, renders a 4K image, and sends it to the Frame's local Art Mode interface. No iPad screen mirroring or TV audio playback is involved.
+![Wayne Shorter’s Speak No Evil beside the track Witch Hunt and credits for Ron Carter on double bass, Herbie Hancock on piano and Freddie Hubbard on trumpet](docs/images/now-playing.jpg)
+
+The bridge runs on an always-on computer on your home network. It reads the selected playback source, renders a 4K image and sends it to the Frame over its local Art Mode interface. Your hi-fi handles the audio. Once the bridge is set up on that host, the display works with your laptop closed.
+
+[Install the bridge](#install) · [Set up the TV and playback source](SETUP.md) · [Choose a playback source](#choose-your-playback-source)
+
+## On the screen
+
+**Recording credits.** The “Witch Hunt” example above shows three players beside the original cover. The public renderer can display supplied track credits or a [reviewed musical connection](MUSICAL-CONTEXT.md). Credit coverage depends on what your sources supply. [Blue Note’s notes on the recording](https://www.bluenote.com/spotlight/wayne-shorter-speak-no-evil/)
+
+**Classical recordings.** John Lewis’s arrangement of Bach shows why the work, movement and performer get separate lines. A composition year belongs to the work, while the recording year belongs to this performance.
+
+![John Lewis’s Bach sleeve beside the Prelude and Fugue in C major, the selected Fugue, and the piano credit](docs/images/classical.jpg)
+
+**Between records.** During playback, a collage can bring back up to 28 recent covers. When playback stops, the bridge can return to the previous artwork after the idle timeout. Optional features include [idle photos](#idle-photos) and [edition-specific backgrounds](#optional-album-backgrounds-and-local-listening-counts).
+
+![Recent album covers arranged in seven columns and four rows](docs/images/recent-albums.jpg)
+
+The two music cards above are example renders from the public layouts. Album artwork belongs to its respective rights holders.
 
 ## Choose your playback source
 
@@ -12,7 +30,7 @@ A Python service reads playback information from a UPnP renderer, a selected Son
 | --- | --- |
 | JPLAY or BubbleUPnP controlling a compatible UPnP renderer | Supported by the existing UPnP input |
 | Another controller using UPnP AVTransport | Potentially compatible; verify its renderer and metadata |
-| Qobuz through that UPnP renderer | Album and track enrichment supported |
+| Qobuz through that UPnP renderer | Renderer metadata plus best-effort public-page enrichment |
 | Local files served by MinimServer | Supported; file-level enrichment is optional |
 | Roon Server | Experimental selected-output support; [setup and validation limits](roon/README.md) |
 | Sonos room | Experimental read-only input; [setup and validation limits](SONOS.md) |
@@ -22,33 +40,9 @@ A compatible Samsung Frame and a computer running the bridge are still needed. T
 
 ### Adding other music services
 
-The bridge supports the default UPnP input and an experimental Roon input feeding the existing artwork/TV pipeline. Additional services need their own playback-source adapters. Each adapter should supply playback state, stable provider/album/track identifiers, title, artist, cover location and a source link. Provider-specific IDs must remain separate from Qobuz IDs; missing classical roles or recording dates must remain unknown. UPnP should remain the default so existing installations retain their behavior.
+The default UPnP input and the experimental Sonos, Spotify and Roon inputs feed the same artwork pipeline. Additional services need their own playback-source adapters. Each adapter should supply playback state, stable provider/album/track identifiers, title, artist, cover location and a source link. Provider-specific IDs must remain separate from Qobuz IDs; missing classical roles or recording dates must remain unknown. UPnP should remain the default so existing installations retain their behavior.
 
 Spotify now has an experimental read-only adapter with PKCE sign-in, token refresh, a nearly full-height cover layout and official attribution. It follows one authorized account across Spotify Connect devices; it does not control audio or add Spotify covers to listening-history collages. See [Spotify setup, access requirements and validation limits](SPOTIFY.md). A real account and physical TV check remain necessary before claiming end-to-end compatibility.
-
-## On the screen
-
-Music cards now give the complete cover a nearly full-height 2080-pixel box, with supporting information beside it. The album title leads the text, followed by the artist and a smaller current-track section; classical cards emphasize the work above the movement. [Reviewed musical connections](MUSICAL-CONTEXT.md) add one concise, sourced relationship to the card and full links and credits to the console.
-
-The screenshots below document the earlier centered/classical layouts and the retained recent-album collage; they have not yet been replaced with the new layout.
-
-### Now playing
-
-![Now-playing display with Frank Sinatra album artwork, artist and recording date](docs/images/now-playing.jpg)
-
-### Classical recordings
-
-Composer, work, movement and performers appear separately, with composition and recording dates clearly distinguished.
-
-![Classical display with John Lewis Bach artwork and composer, movement, performer and date information](docs/images/classical.jpg)
-
-### Your recent listening
-
-A rotating collage brings the 28 most recent albums together.
-
-![Seven-by-four collage of recent album artwork](docs/images/recent-albums.jpg)
-
-Album artwork remains the property of its respective rights holders and is shown here to illustrate the display.
 
 ## Features
 
@@ -69,7 +63,7 @@ You need Python 3.10+, a compatible Samsung Frame reachable on your local networ
 
 Known limitations:
 
-- Sonos has a room discovery command; a setup wizard and discovery for other inputs are not included. TV, renderer and MinimServer endpoints must be configured manually; static DHCP leases are helpful.
+- The setup page supports TV and Sonos discovery. UPnP renderer and MinimServer endpoints need manual configuration.
 - Renderer service paths and metadata vary. The default AVTransport path matches the tested renderer. Use `renderer_control_url` for a different full control URL from the device description.
 - MinimServer's `0$items` browse support and file URL mapping are assumed. Set `library_resource_prefix` to the exact URL path prefix preceding library-relative filenames.
 - Qobuz integration parses public pages, not an authenticated catalogue API. Markup changes, region restrictions and missing credits can interrupt enrichment. Qobuz recording/composition dates are not comprehensively available.

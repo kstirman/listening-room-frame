@@ -12,6 +12,14 @@ The bridge runs on an always-on computer on your home network. It reads the sele
 
 **Recording credits.** The “Witch Hunt” example above shows three players beside the original cover. The public renderer can display supplied track credits or a [reviewed musical connection](MUSICAL-CONTEXT.md). Credit coverage depends on what your sources supply. [Blue Note’s notes on the recording](https://www.bluenote.com/spotlight/wayne-shorter-speak-no-evil/)
 
+### Illustrated album backgrounds
+
+![Carlos Kleiber’s Beethoven Sixth Symphony sleeve in a green landscape, with an illustrated Beethoven portrait above the listening note for Scene by the Brook](docs/images/pastoral-background.jpg)
+
+For Beethoven’s *Pastoral*, a portrait of the composer looks out over the landscape while Carlos Kleiber’s original sleeve stays in view. When the second movement begins, the listening note points out the three birds in the woodwinds. Other movements can use the same backdrop with their own text.
+
+Choose the editions you want to illustrate. The bridge can use a saved background or, if you enable paid generation, create one for an approved edition using an optional portrait you supply. It saves the result for repeat plays. Albums without a backdrop use the standard cover layout. [Configure album backgrounds and portrait references](#optional-album-backgrounds-and-local-listening-counts)
+
 **Classical recordings.** John Lewis’s arrangement of Bach shows why the work, movement and performer get separate lines. A composition year belongs to the work, while the recording year belongs to this performance.
 
 ![John Lewis’s Bach sleeve beside the Prelude and Fugue in C major, the selected Fugue, and the piano credit](docs/images/classical.jpg)
@@ -20,7 +28,7 @@ The bridge runs on an always-on computer on your home network. It reads the sele
 
 ![Recent album covers arranged in seven columns and four rows](docs/images/recent-albums.jpg)
 
-The two music cards above are example renders from the public layouts. Album artwork belongs to its respective rights holders.
+The music cards above are example renders from the public layouts. Album artwork belongs to its respective rights holders.
 
 ## Choose your playback source
 

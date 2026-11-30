@@ -2,7 +2,9 @@
 
 Turn a Samsung Frame in Art Mode into a record sleeve for the music playing on your hi-fi. Start a track from your usual controller and the cover fills the left side of the TV. Alongside it you can see the track title and, when credits are available, who played on that recording.
 
-![Wayne Shorter’s Speak No Evil beside the track Witch Hunt and credits for Ron Carter on double bass, Herbie Hancock on piano and Freddie Hubbard on trumpet](docs/images/now-playing.jpg)
+![Folded Light by the Vela Quay Trio, with piano, double bass and drum credits for Glass Stair](docs/images/now-playing.jpg)
+
+*Gallery note: the public app rendered these examples using fictional records, musicians and credits. The sleeves were designed for this demo. The illustrated landscape and composer portrait were generated for it.*
 
 The bridge runs on an always-on computer on your home network. It reads the selected playback source, renders a 4K image and sends it to the Frame over its local Art Mode interface. Your hi-fi handles the audio. Once the bridge is set up on that host, the display works with your laptop closed.
 
@@ -10,25 +12,23 @@ The bridge runs on an always-on computer on your home network. It reads the sele
 
 ## On the screen
 
-**Recording credits.** The “Witch Hunt” example above shows three players beside the original cover. The public renderer can display supplied track credits or a [reviewed musical connection](MUSICAL-CONTEXT.md). Credit coverage depends on what your sources supply. [Blue Note’s notes on the recording](https://www.bluenote.com/spotlight/wayne-shorter-speak-no-evil/)
+**Recording credits.** On “Glass Stair,” the card answers a listening-room question at a glance: who’s on piano? The public renderer can display supplied track credits or a [reviewed musical connection](MUSICAL-CONTEXT.md). Credit coverage depends on what your sources supply.
 
 ### Illustrated album backgrounds
 
-![Carlos Kleiber’s Beethoven Sixth Symphony sleeve in a green landscape, with an illustrated Beethoven portrait above the listening note for Scene by the Brook](docs/images/pastoral-background.jpg)
+![Estuary Suite sleeve against a coastal marsh with an illustrated portrait of fictional composer Orla Venn and a listening note for Reed Channel](docs/images/pastoral-background.jpg)
 
-For Beethoven’s *Pastoral*, a portrait of the composer looks out over the landscape while Carlos Kleiber’s original sleeve stays in view. When the second movement begins, the listening note points out the three birds in the woodwinds. Other movements can use the same backdrop with their own text.
+For *Estuary Suite*, the sleeve sits beside a portrait of its composer above a tidal marsh. As the music moves into “Reed Channel,” the card gives you a phrase to listen for. Each movement can carry its own note while the landscape stays in place.
 
 Choose the editions you want to illustrate. The bridge can use a saved background or, if you enable paid generation, create one for an approved edition using an optional portrait you supply. It saves the result for repeat plays. Albums without a backdrop use the standard cover layout. [Configure album backgrounds and portrait references](#optional-album-backgrounds-and-local-listening-counts)
 
-**Classical recordings.** John Lewis’s arrangement of Bach shows why the work, movement and performer get separate lines. A composition year belongs to the work, while the recording year belongs to this performance.
+**Classical recordings.** The standard cover view shows the same work with its composition year, recording year and three movement lengths. The highlighted segment places “Reed Channel” within the suite.
 
-![John Lewis’s Bach sleeve beside the Prelude and Fugue in C major, the selected Fugue, and the piano credit](docs/images/classical.jpg)
+![Estuary Suite in the classical layout with the second of three movements highlighted](docs/images/classical.jpg)
 
 **Between records.** During playback, a collage can bring back up to 28 recent covers. When playback stops, the bridge can return to the previous artwork after the idle timeout. Optional features include [idle photos](#idle-photos) and [edition-specific backgrounds](#optional-album-backgrounds-and-local-listening-counts).
 
-![Recent album covers arranged in seven columns and four rows](docs/images/recent-albums.jpg)
-
-The music cards above are example renders from the public layouts. Album artwork belongs to its respective rights holders.
+![Twenty-eight original demo sleeves arranged in seven columns and four rows](docs/images/recent-albums.jpg)
 
 ## Choose your playback source
 

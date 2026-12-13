@@ -131,11 +131,13 @@ class Observer:
 
     def clear(self):
         self._key = self._snapshot = None
+        self.repeated = False
 
     def decode(self, position):
         key = (position.get('TrackMetaData'), position.get('TrackURI') or '',
                position.get('TrackDuration'))
-        if key != self._key:
+        self.repeated = key == self._key
+        if not self.repeated:
             self.clear()
             snapshot = _decode(*key, self.observe)
             # Don't retain oversized inputs, even if the parser ignored them.
@@ -146,3 +148,34 @@ class Observer:
         fields, uri, fingerprint = self._snapshot
         # Downstream artwork fallback and enrichment may mutate the returned dict.
         return fields.copy(), uri, fingerprint
+
+
+class Cadence:
+    """Opt-in slower polling only between reliable, advancing track boundaries."""
+
+    def __init__(self, seconds):
+        if type(seconds) is not int or not 2 <= seconds <= 10:
+            raise ValueError('upnp_steady_seconds must be an integer from 2 to 10')
+        self.seconds = seconds
+        self.reset()
+
+    def reset(self):
+        self.previous = self.end = None
+
+    def sample(self, now, repeated, position, duration):
+        previous = self.previous
+        self.reset()
+        if position is None or not duration or position >= duration:
+            return
+        self.previous = now, position
+        if repeated and previous:
+            elapsed, progress = now - previous[0], position - previous[1]
+            if 0 < elapsed <= self.seconds + 2 and progress > 0 and abs(progress - elapsed) <= 1.5:
+                self.end = now + duration - position
+
+    def delay(self, normal, now, tv_check, collage):
+        if self.end is None:
+            return normal
+        # Return to the normal cadence two polls before the expected change.
+        deadline = min(self.end - 2 * normal, tv_check, collage)
+        return max(normal, min(self.seconds, deadline - now))

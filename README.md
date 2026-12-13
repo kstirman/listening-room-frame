@@ -140,6 +140,18 @@ Edit `config.json` for UPnP:
 - `library_resource_prefix`: matching MinimServer resource URL path prefix. The example defaults to `/minimserver/*/AudirvanaLibrary/`.
 - Timing/history settings: seconds and number of distinct albums. Keep `history_limit` at 28 for the intended layout.
 
+### Reducing renderer requests
+
+The standalone bridge and its systemd service wait once between polls. A local socket pair lets a shutdown signal interrupt that wait without a network connection. The optional setup manager has its own polling loop.
+
+For UPnP, try `"poll_seconds": 2` and `"upnp_steady_seconds": 6` in the private configuration. Once the same track is advancing normally and the display is stable, the bridge can wait longer between requests. It shortens the interval for TV checks, collage deadlines and the predicted end of a timed track. It keeps checking elapsed position. Missing timing, a detected seek or a new track returns it to the usual interval.
+
+A manual skip or pause can take up to the longer interval plus processing time to appear. Very short tracks may be missed. Choose a whole number from 2 to 10 seconds that exceeds the normal polling interval, or remove `upnp_steady_seconds` to restore fixed polling. Either decoder works with this option.
+
+In [a simulated five-minute track](test_poll_cadence.py), switching from two-second polling to the six-second option reduced renderer requests from 300 to 106. Both runs checked the TV every 30 seconds. These counts cover the two AVTransport calls per playing poll. They exclude TV, artwork and catalog traffic.
+
+### Start the bridge
+
 With music playing and the Frame in Art Mode, run in the foreground:
 
 ```sh

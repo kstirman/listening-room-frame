@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import re
 import signal
+import select
+import socket
 import sqlite3
 import time
 from html.parser import HTMLParser
@@ -98,7 +100,10 @@ class Bridge:
         source = config.get('source', 'upnp')
         if source not in ('upnp', 'roon', 'sonos', 'spotify'):
             raise ValueError('Unsupported playback source')
+        self._steady = None
         if source == 'upnp':
+            if 'upnp_steady_seconds' in config:
+                self._steady = upnp_observer.Cadence(config['upnp_steady_seconds'])
             self._upnp = upnp_observer.Observer(config.get('upnp_observer', 'python'))
         self.roon = RoonSource(config['roon_state_dir']) if source == 'roon' else None
         self.sonos = SonosSource(config.get('sonos_uid')) if source == 'sonos' else None
@@ -241,10 +246,15 @@ class Bridge:
         status = self.soap('GetTransportInfo').get('CurrentTransportState')
         if status != 'PLAYING':
             self._upnp.clear()
+            if self._steady:
+                self._steady.reset()
             return status, {}
         position = self.soap('GetPositionInfo')
         self._listening_position = listening_stats.position(position.get('RelTime'))
         result, uri, self._media_fingerprint = self._upnp.decode(position)
+        if self._steady:
+            self._steady.sample(time.monotonic(), self._upnp.repeated,
+                                self._listening_position, result.get('duration_seconds'))
         if urlparse(uri).hostname in self.config['local_art_hosts']:
             result['resource'] = uri
             if not result.get('albumArtURI'):
@@ -1305,6 +1315,7 @@ class Bridge:
             self._last_playback_signature = signature
 
     def step(self):
+        self._steady_display = False
         if self.photo_stream:
             self.photo_stream.tick(self.state)
         self.phase = 'playback-query'
@@ -1378,6 +1389,7 @@ class Bridge:
         due = (now >= self.collage_until if self.collage_until is not None else now >= self.next_collage)
         if (album == self.state.get('album') and self.state.get('owned')
                 and now - self.last_tv_check < 30 and not due and not display_changed):
+            self._steady_display = info.get('catalog_status') != 'searching'
             return
         started = time.monotonic()
         self.phase = 'tv-connect'
@@ -1398,6 +1410,7 @@ class Bridge:
                 return
             if album == self.state.get('album') and current in self.owned_ids() and not display_changed:
                 self.rotate(tv, time.monotonic())
+                self._steady_display = info.get('catalog_status') != 'searching'
                 return
             if not owned:
                 self.state['original'] = current
@@ -1480,29 +1493,33 @@ def main():
     if args.once:
         run_bounded(bridge.step)
         return
-    def stop(*_):
-        bridge.running = False
-        # Finish or exit before the service manager forces an abort.
-        remaining, _ = signal.getitimer(signal.ITIMER_REAL)
-        if remaining > 30:
-            signal.setitimer(signal.ITIMER_REAL, 30)
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    while bridge.running:
-        delay = bridge.config['poll_seconds']
-        try:
-            run_bounded(bridge.step)
-        except Exception as error:
-            # Avoid logging URLs, tokens or SOAP responses on request failures.
-            LOG.warning('Artwork update deferred: %s phase=%s; retry in %ss',
-                        type(error).__name__, getattr(bridge, 'phase', 'unknown'),
-                        ERROR_RETRY_SECONDS)
-            delay = ERROR_RETRY_SECONDS
-        if bridge.collage_until is not None:
-            delay = min(delay, max(.1, bridge.collage_until - time.monotonic()))
-        deadline = time.monotonic() + delay
-        while bridge.running and time.monotonic() < deadline:
-            time.sleep(min(.25, max(0, deadline - time.monotonic())))
+    reader, writer = socket.socketpair()
+    with reader, writer:
+        def stop(*_):
+            bridge.running = False
+            writer.close()  # EOF interrupts a pending wait, including a signal just before it.
+            remaining, _ = signal.getitimer(signal.ITIMER_REAL)
+            if remaining > 30:
+                signal.setitimer(signal.ITIMER_REAL, 30)
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        while bridge.running:
+            delay = bridge.config['poll_seconds']
+            try:
+                run_bounded(bridge.step)
+                if bridge._steady is not None and bridge._steady_display:
+                    delay = bridge._steady.delay(delay, time.monotonic(),
+                                                 bridge.last_tv_check + 30, bridge.next_collage)
+            except Exception as error:
+                # Avoid logging URLs, tokens or SOAP responses on request failures.
+                LOG.warning('Artwork update deferred: %s phase=%s; retry in %ss',
+                            type(error).__name__, getattr(bridge, 'phase', 'unknown'),
+                            ERROR_RETRY_SECONDS)
+                delay = ERROR_RETRY_SECONDS
+            if bridge.collage_until is not None:
+                delay = min(delay, max(.1, bridge.collage_until - time.monotonic()))
+            if bridge.running:
+                select.select([reader], [], [], max(0, delay))
     try:
         run_bounded(bridge.restore, 30)
     except Exception as error:

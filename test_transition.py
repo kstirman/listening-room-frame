@@ -40,7 +40,7 @@ class TransitionTests(unittest.TestCase):
         # Exercise the real main loop: failed update, bounded wait, next update.
         clock = [0.0]
         calls = []
-        fake = Mock(config={'poll_seconds':2}, running=True, collage_until=None,
+        fake = Mock(config={'poll_seconds':2}, running=True, collage_until=None, _steady=None,
                     phase='metadata-lookup')
         def step():
             calls.append(clock[0])
@@ -48,7 +48,9 @@ class TransitionTests(unittest.TestCase):
                 raise ConnectionError('private-url')
             fake.running = False
         fake.step.side_effect = step
-        def sleep(seconds):
+        waits = []
+        def wait(readers, writers, errors, seconds):
+            waits.append(seconds)
             clock[0] += seconds
         with tempfile.TemporaryDirectory() as d:
             config = Path(d)/'config.json';config.write_text('{}')
@@ -57,9 +59,10 @@ class TransitionTests(unittest.TestCase):
                  patch('bridge.signal.signal'), patch('bridge.os.umask'), \
                  patch('bridge.run_bounded', side_effect=lambda fn, *args: fn()), \
                  patch('bridge.time.monotonic', side_effect=lambda: clock[0]), \
-                 patch('bridge.time.sleep', side_effect=sleep), patch('bridge.LOG') as log:
+                 patch('bridge.select.select', side_effect=wait), patch('bridge.LOG') as log:
                 bridge.main()
         self.assertEqual(calls, [0.0, 5.0])
+        self.assertEqual(waits, [5])
         fake.restore.assert_called_once()
         self.assertNotIn('private-url', str(log.warning.call_args_list))
         self.assertIn('metadata-lookup', str(log.warning.call_args_list))

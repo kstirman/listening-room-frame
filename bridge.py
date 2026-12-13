@@ -94,8 +94,28 @@ class ArtworkUnavailable(Exception):
     """No verified artwork is available for the current album."""
 
 
+def display_profile(config, root):
+    """Select one display without changing the shared catalog or contacting other TVs."""
+    if 'tv_profiles' not in config and 'active_tv' not in config:
+        return config, root
+    profiles, key = config.get('tv_profiles'), config.get('active_tv')
+    if not isinstance(profiles, dict) or not isinstance(key, str) or key not in profiles:
+        raise ValueError('Choose an active_tv from tv_profiles')
+    entry = profiles[key]
+    if not isinstance(entry, dict):
+        raise ValueError('Expected a TV profile')
+    host, model = entry.get('tv'), entry.get('tv_model')
+    if not isinstance(host, str) or not re.fullmatch(r'[A-Za-z0-9.-]{1,253}', host):
+        raise ValueError('Expected a TV hostname or IPv4 address')
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError('Expected a TV model')
+    identity = hashlib.sha256(json.dumps([host.lower(), model]).encode()).hexdigest()
+    return dict(config, tv=host, tv_model=model), root / 'displays' / identity
+
+
 class Bridge:
     def __init__(self, config, root):
+        config, display = display_profile(config, Path(root))
         self.config = config
         source = config.get('source', 'upnp')
         if source not in ('upnp', 'roon', 'sonos', 'spotify'):
@@ -110,7 +130,8 @@ class Bridge:
         self.spotify = SpotifySource(config.get('spotify_token_file')) if source == 'spotify' else None
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
-        self.state_file = self.root / 'state.json'
+        display.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.state_file = display / 'state.json'
         self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
         self.session = safe_requests.Session()
         self.session.headers['User-Agent'] = 'ListeningRoomArtwork/1.0'
@@ -392,7 +413,7 @@ class Bridge:
         # Samsung may report standby while Art Mode is displaying artwork.
         # Query Art Mode directly; never issue a wake, power or input command.
         tv = SamsungTVArt(self.config['tv'], port=8002, timeout=12, key_press_delay=0.1,
-                          name='Listening Room Frame', token_file=str(self.root / 'token'))
+                          name='Listening Room Frame', token_file=str(self.state_file.parent / 'token'))
         try:
             if tv.get_artmode() != 'on':
                 tv.close()

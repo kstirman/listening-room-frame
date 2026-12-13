@@ -90,3 +90,18 @@ class PlaybackPathTests(unittest.TestCase):
             self.assertEqual(Bridge.album_key(fields), "qobuz:demo")
             self.assertEqual(fields["title"], "Rain")
             self.assertEqual(fields["albumArtURI"], "https://art.example/cover")
+
+
+class PersistentServiceTests(unittest.TestCase):
+    def test_startup_guards_precede_binary_and_readiness(self):
+        template = Path(__file__).parent / 'convostreamer' / 'dspbridge.service.in'
+        unit = template.read_text()
+        markers = ['@ACCESS_UNIT@', '@VOLUME_UUID@', '@BINARY_SHA256@',
+                   '@RENDERER_UDN@', '@SERVER_UDN@', 'ExecStart=', 'ExecStartPost=']
+        positions = [unit.index(key) for key in markers]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("ConvoProxy_Resample_To='0'", unit)
+        self.assertIn("ConvoProxy_ReplayGain='disabled'", unit)
+        self.assertIn("bypass(Path.cwd()", unit)
+        self.assertIn("STREAMER_NAME=DSPBridge", unit)
+        self.assertNotIn("timeout --", unit)

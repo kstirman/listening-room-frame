@@ -61,3 +61,13 @@ go build -o convoproxy-custom .
 Back up the executable, settings and service configuration before deploying. With the service stopped, set a single line in `var/settings.txt`, for example `ConvoProxy_StreamerName = Studio`. Set the readiness check's `STREAMER_NAME` to the same label and update the executable path and checksum pin for the reviewed build. Restart and refresh the controller's output list.
 
 An absent or blank setting preserves `ConvoStreamer-<hostname>`. To revert the label, remove the setting and restore the expected default in the readiness check before restarting. For a full rollback restore the original executable, settings and service configuration together. Recheck compatibility before applying this patch to another release.
+
+## Persistent DSPBridge
+
+The [user unit template](dspbridge.service.in) runs the optional renderer continuously in bypass. It uses the same settings guard and readiness check as the trial. It has no expiry timer. Use only with a deployment authorized for continuous use. Keep the trial unit stopped and disabled.
+
+1. Place this checkout at `~/frame-art` or adapt both helper paths. Install the vendor build privately on a mounted data volume. Keep its sibling `rollback24` directory for interrupted settings. Back up settings and filters independently.
+2. Copy the template outside the repository as `~/.config/systemd/user/dspbridge.service`. Substitute all markers manually. Use simple paths without whitespace or shell metacharacters. `@MOUNT@` is the mount point relative to home and `@APP@` is the application directory relative to that mount. Supply its filesystem UUID, the reviewed executable SHA-256, the access-control system unit name and both full UPnP identifiers including the `uuid:` prefix. The access unit must restrict management to localhost and media delivery to trusted devices.
+3. Match `STREAMER_NAME` to the actual renderer name. For DSPBridge use the optional patch above. The separate media server alias can be set in the controller. Keep the original library as the source to avoid duplicate catalogs.
+4. Verify the unit with `systemd-analyze --user verify`, reload the user manager and start the service. Check that the direct renderer and DSPBridge are both discoverable. Verify a track at the downstream renderer before enabling startup with `systemctl --user enable dspbridge`. Confirm the data mount and user manager are available after boot.
+5. To retire, select the direct renderer, then run `systemctl --user disable --now dspbridge`. Preserve the private settings and original executable for recovery.

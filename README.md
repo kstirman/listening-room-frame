@@ -150,6 +150,26 @@ A manual skip or pause can take up to the longer interval plus processing time t
 
 In [a simulated five-minute track](test_poll_cadence.py), switching from two-second polling to the six-second option reduced renderer requests from 300 to 106. Both runs checked the TV every 30 seconds. These counts cover the two AVTransport calls per playing poll. They exclude TV, artwork and catalog traffic.
 
+### Switch between TVs
+
+For a bridge launched with `--config`, you can replace the two TV fields in your private configuration with this fragment. Keep the rest of the playback configuration as it is.
+
+```json
+{
+  "active_tv": "main",
+  "tv_profiles": {
+    "main": {"tv": "main.local", "tv_model": "REPLACE_MAIN_MODEL"},
+    "test": {"tv": "test.local", "tv_model": "REPLACE_TEST_MODEL"}
+  }
+}
+```
+
+Stop the bridge and confirm the previous artwork was restored before switching. Set `active_tv` to the desired profile and start the bridge. Only the selected TV is contacted. If it is unavailable, the bridge waits for that TV. Pair each TV if prompted. Use stable addresses and the exact reported models.
+
+Each address and model pair has a separate `displays/<hash>/` directory for the pairing token, artwork IDs and display history. The music catalog and cover cache stay shared. A new pair starts with empty display state. Back up the complete state directory before converting. Existing single-TV configurations retain their original state and token paths. The graphical setup tool continues to manage a single TV.
+
+See the [changelog](CHANGELOG.md) for measurements and the [DSPBridge service](convostreamer/README.md#persistent-dspbridge) for the optional processing path.
+
 ### Start the bridge
 
 With music playing and the Frame in Art Mode, run in the foreground:

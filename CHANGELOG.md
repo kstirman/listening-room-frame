@@ -1,0 +1,30 @@
+# Changelog
+
+## 2026-12-13
+
+- Added named TV profiles for the command-line bridge. Each display keeps its own artwork history and pairing token. Single-TV configuration remains supported.
+- Added an opt-in persistent [DSPBridge service template](convostreamer/README.md#persistent-dspbridge) and a tested, optional ConvoStreamer renderer name patch. Direct output remains available.
+
+## 2026-12-12
+
+### Python bridge and optional Rust decoder
+
+Python still handles network requests, catalog lookups and artwork. The [Rust extension](rust-observer/README.md) can decode changed UPnP metadata inside the Python process. Python remains the default and fallback. Both engines reuse unchanged metadata.
+
+Median CPU time per poll in a synthetic replay on macOS arm64 with CPython 3.14.1 and Rust 1.100.1 in release mode, five rounds of 2,000 polls after warmup.
+
+| Workload | Python | Rust | Reduction with Rust |
+| --- | ---: | ---: | ---: |
+| Same track without reuse | 61.14 µs | 61.14 µs | 0% |
+| Same track with reuse | 34.57 µs | 34.13 µs | 1.3% |
+| Track change with five credits | 61.84 µs | 60.64 µs | 1.9% |
+| Track change with 100 credits | 538.66 µs | 333.80 µs | 38.0% |
+
+Reusing unchanged metadata reduced Python CPU time by 43.5%. The largest Rust gain came from long credit lists. Small differences vary across runs. [Replay the benchmark](benchmark_upnp.py) using the build instructions above. The replay excludes network delays, database queries, rendering and TV transfers.
+
+### Separate polling and photo improvements
+
+- [Optional six-second steady polling](test_poll_cadence.py) reduced renderer requests from 300 to 106 in a simulated five-minute track. Both cases checked the TV every 30 seconds. Longer intervals can miss quick selections, so two seconds remains the default.
+- [Photo queue changes](https://github.com/kstirman/listening-room-frame/commit/158c4a31941ac06671dff89bb32f6d675034e1b5) reduced median CPU time per warm pass from 113.40 to 38.12 ms (66.4%) in five synthetic passes with 10,000 records, 1,250 exclusions, ten queued images, themes off and mocked downloads.
+
+These tests measured processing time and request counts. Power use, electrical noise and sound quality were outside their scope.

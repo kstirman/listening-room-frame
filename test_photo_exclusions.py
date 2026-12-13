@@ -66,6 +66,30 @@ class ExclusionTests(unittest.TestCase):
             self.assertFalse(Exclusions(self.config).allows(index.rows()[0]))
         finally:index.close()
 
+    def test_active_playback_still_purges_changed_exclusions(self):
+        client, fetch = Mock(), Mock()
+        stream = Stream(dict(self.config, photo_stream_dir=str(self.root),
+                             photo_stream_url_file='unused'), client, fetch)
+        index = Index(self.root/'index.sqlite3')
+        try:
+            index.upsert([dict(key=key(n), content_key=key(n*50), url='unused',
+                               date='', width=80, height=60, video=False) for n in (2, 3)], 'one')
+        finally:
+            index.close()
+        blocked, allowed = [stream.images/(key(n)+'.jpg') for n in (2, 3)]
+        blocked.touch()
+        allowed.touch()
+        for change in (False, True):
+            if change:
+                self.path.write_text('broken')
+            stream.next_tick = 0
+            stream.tick({}, idle=False)
+            stream.thread.join(5)
+            self.assertFalse(blocked.exists())
+            self.assertEqual(allowed.exists(), not change)
+        fetch.assert_not_called()
+        client.pages.assert_not_called()
+
     def test_blocked_current_cache_is_purged_and_never_downloaded(self):
         stream=Stream(dict(self.config,photo_stream_dir=str(self.root),photo_stream_url_file='unused'),fetch=Mock(side_effect=AssertionError('download forbidden')))
         index=Index(self.root/'index.sqlite3')

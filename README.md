@@ -500,6 +500,14 @@ display operation. The initial index and queue preparation are asynchronous.
 and sanitized error types. A successful index scan is not proof that every original
 photo is downloadable. Unofficial web-page/RPC changes can break discovery.
 
+Set `"photo_prefetch_idle_only": true` to defer shared-album refreshes and
+photo preparation during music. The bridge reuses its existing playback query.
+After at least ten seconds stopped, paused or without media, work can start on
+the next worker tick (normally every 15 seconds). Unknown or failed playback
+queries hold preparation. A request already in progress can finish. Local
+exclusion checks continue, and cached photos remain available. After a cold
+start, the first photo may take longer to appear. The default is false.
+
 Optional `photo_places_file` accepts a GeoNames populated-place CSV with columns
 `lat,lon,name,admin1,cc` (the reverse_geocoder project's `rg_cities1000.csv` format).
 Place matching stays offline; captions say “Near” and omit matches over25miles.

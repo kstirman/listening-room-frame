@@ -73,6 +73,9 @@ class Index:
     def rows(self,now=0):
         return [dict(r) for r in self.db.execute('SELECT * FROM photos WHERE active=1 AND video=0 AND failure_until<=?',(now,))]
 
+    def count(self):
+        return self.db.execute('SELECT COUNT(*) FROM photos WHERE active=1 AND video=0').fetchone()[0]
+
     def extra(self,key,fields):
         self.db.execute('UPDATE photos SET extra=? WHERE key=?',(json.dumps(fields),key));self.db.commit()
 
@@ -87,6 +90,10 @@ class Index:
                 if existing and existing[0]=='{}':
                     fields={k:v for k,v in row.items() if k not in ('file','date','date_source')}
                     self.extra(match[1],fields)
+
+
+class _Deferred(Exception):
+    """Playback resumed. Leave the current queue and retry deadlines intact."""
 
 
 class Stream:
@@ -107,21 +114,58 @@ class Stream:
             except (OSError,sqlite3.Error,ValueError):LOG.warning('Photo themes unavailable; ordinary rotation retained')
         self.thread=None;self.lock=threading.Lock();self.state={};self.next_tick=0
         self.startup=True
+        self.hold = threading.Event()
+        self.idle_since = None
+        self.purged_revision = None
         try:
             import pillow_heif
             pillow_heif.register_heif_opener()
         except ImportError:
             pass
 
-    def tick(self,state):
-        # Only a tiny state snapshot crosses into the worker. No network/DB on UI path.
+    def tick(self, state, *, idle=None):
+        # The default policy keeps background preparation independent of playback.
+        now = self.clock()
+        if idle is False:
+            self.idle_since = None
+        elif idle is True and self.idle_since is None:
+            self.idle_since = now
+        paused = idle is not None and (not idle or now - self.idle_since < 10)
+        if paused:
+            self.hold.set()
+        else:
+            self.hold.clear()
         with self.lock:
-            self.state={k:copy.deepcopy(v) for k,v in state.items() if k.startswith('photo_')}
-            if self.thread and self.thread.is_alive():return
-            if self.clock()<self.next_tick:return
-            self.next_tick=self.clock()+15
-            self.thread=threading.Thread(target=self.work,daemon=True,name='photo-prefetch')
+            if not paused:
+                self.state = {k: copy.deepcopy(v) for k,v in state.items() if k.startswith('photo_')}
+            if self.thread and self.thread.is_alive():
+                return
+            if now < self.next_tick:
+                return
+            self.next_tick = now + 15
+            if paused:
+                if not self.config.get('photo_exclusions_file'):
+                    return
+                if self.exclusion_revision() == self.purged_revision:
+                    return
+            else:
+                self.purged_revision = None
+            self.thread = threading.Thread(target=self.work, daemon=True, name='photo-prefetch')
             self.thread.start()
+
+    def exclusion_revision(self):
+        def stamp(path):
+            try:
+                st = path.stat()
+                return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+            except OSError:
+                return None
+        return (stamp(Path(self.config['photo_exclusions_file']).expanduser()),
+                stamp(self.images), stamp(self.root/'index.sqlite3'))
+
+    def checkpoint(self):
+        if self.hold.is_set():
+            raise _Deferred
 
     def snapshot(self):
         with self.lock:return copy.deepcopy(self.state)
@@ -133,7 +177,13 @@ class Stream:
         now=self.clock();generation=str(now)
         maximum=250 if full else 3
         complete=False;pages=0;count=0
-        for rows,complete in self.client.pages(maximum):
+        pages_iter = iter(self.client.pages(maximum))
+        while True:
+            self.checkpoint()
+            try:
+                rows,complete = next(pages_iter)
+            except StopIteration:
+                break
             pages+=1;count+=len(rows)
             if count>75000:raise AlbumError('Album index limit exceeded')
             index.upsert(rows,generation)
@@ -146,6 +196,7 @@ class Stream:
         return pages
 
     def prepare(self,row,index):
+        self.checkpoint()
         if not Exclusions(self.config).allows(row):
             raise ValueError('Photo excluded')
         key=row['key'];target=self.images/(key+'.jpg')
@@ -164,6 +215,7 @@ class Stream:
                 blob=None
             extra['original_metadata_attempted']=self.clock()
         if not target.exists():
+            self.checkpoint()
             if blob is None:blob=self.fetch(row['url']+'=w3840-h2160',30_000_000,{'lh3.googleusercontent.com'})
             with Image.open(io.BytesIO(blob)) as image:
                 for k,v in photo_metadata.extract(image).items():extra.setdefault(k,v)
@@ -186,17 +238,60 @@ class Stream:
             return [r for r in data['photos'] if re.fullmatch(r'images/[a-f0-9]{64}\.jpg',r.get('file','')) and (self.root/r['file']).is_file()]
         except (OSError,ValueError,TypeError,KeyError):return []
 
+    def publish(self, queue):
+        payload = {'schema': 1, 'photos': queue}
+        # Preserve the existing private manifest when the queue hasn't changed.
+        try:
+            if (not self.manifest.is_symlink() and self.manifest.is_file()
+                    and self.manifest.stat().st_mode & 0o777 == 0o600
+                    and self.manifest.read_text() == json.dumps(payload)):
+                return
+        except (OSError, UnicodeError):
+            pass
+        atomic_json(self.manifest, payload)
+
+    def purge(self, blocked):
+        # Only visit files actually on disk, including a blocked current photo.
+        if not blocked:
+            return
+        for path in self.images.iterdir():
+            if path.stem in blocked and re.fullmatch(r'[a-f0-9]{64}\.(jpg|tmp)', path.name):
+                path.unlink(missing_ok=True)
+
+    def purge_cached(self):
+        revision = self.exclusion_revision()
+        exclusions = Exclusions(self.config)
+        keys = {p.stem for p in self.images.iterdir()
+                if re.fullmatch(r'[a-f0-9]{64}\.(jpg|tmp)', p.name)}
+        if keys:
+            # Match cached files by primary key instead of loading the entire library.
+            blocked = set()
+            path = self.root/'index.sqlite3'
+            if path.is_file():
+                db = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)
+                try:
+                    for key in keys:
+                        row = db.execute('SELECT content_key FROM photos WHERE key=?', (key,)).fetchone()
+                        if row and not exclusions.allows({'key': key, 'content_key': row[0]}):
+                            blocked.add(key)
+                finally:
+                    db.close()
+                self.purge(blocked)
+        self.purged_revision = revision
+
     def fill(self,index):
         state=self.snapshot();recent=state.get('photo_recent',[]);current=state.get('photo_key')
-        exclusions=Exclusions(self.config)
-        all_rows=index.rows(float('inf'))
-        blocked={r['key'] for r in all_rows if not exclusions.allows(r)}
-        # Exclusions override current-photo retention and the brief cache overlap.
-        for key in blocked:
-            for suffix in ('.jpg','.tmp'):
-                if re.fullmatch(r'[a-f0-9]{64}',key):
-                    (self.images/(key+suffix)).unlink(missing_ok=True)
-        rows=[r for r in index.rows(self.clock()) if exclusions.allows(r)];by_key={r['key']:r for r in rows}
+        exclusions = Exclusions(self.config)
+        now = self.clock()
+        blocked = set()
+        rows = []
+        for row in index.rows(float('inf')):
+            if not exclusions.allows(row):
+                blocked.add(row['key'])
+            elif row['failure_until'] <= now:
+                rows.append(row)
+        self.purge(blocked)
+        by_key = {r['key']: r for r in rows}
         queue=[p for p in self.queued() if p['file'][7:-4] in by_key and (p['file']==current or p['file'] not in recent)]
         # Refresh changed dates/captions without downloading existing queued images.
         queue=[dict(json.loads(by_key[p['file'][7:-4]]['extra']),file=p['file'],
@@ -216,13 +311,18 @@ class Stream:
             except (OSError,sqlite3.Error,ValueError,KeyError):
                 LOG.warning('Photo theme refresh unavailable; ordinary queue retained')
                 planner=None
+        target_count=self.count+int(any(q['file']==current for q in queue))
+        if len(queue) >= target_count:
+            self.publish(queue)
+            self.prune(queue)
+            return len(rows),len(queue)
         choices=[{'key':'images/'+r['key']+'.jpg','date':r['date'] or ''} for r in rows]
         planned=copy.deepcopy(state);planned.pop('photo_index',None)
-        excluded={i for i,p in enumerate(choices) if any(q['file']==p['key'] for q in queue)}
+        queued = {q['file'] for q in queue}
+        excluded={i for i,p in enumerate(choices) if p['key'] in queued}
         for p in queue:
             planned['photo_recent']=(planned.get('photo_recent',[])+[p['file']])[-100:]
             planned['photo_recent_dates']=(planned.get('photo_recent_dates',[])+[p['date']])[-7:]
-        target_count=self.count+int(any(q['file']==current for q in queue))
         attempts=0
         while len(queue)<target_count and len(excluded)<len(choices) and attempts<self.count*2:
             i=planner.choose(rows,planned,excluded) if planner else idle_photos.choose(choices,planned,excluded)
@@ -237,14 +337,16 @@ class Stream:
                 queue.append(prepared);idle_photos.remember(choices,i,planned)
                 self.prune(queue)
                 # Publish incrementally so the first image is ready promptly.
-                atomic_json(self.manifest,{'schema':1,'photos':queue})
+                self.publish(queue)
+            except _Deferred:
+                raise
             except Exception as error:
                 index.failed(rows[i]['key'],self.clock()+900)
                 # Expired image links request one bounded full metadata refresh.
                 status=getattr(getattr(error,'response',None),'status_code',None)
                 if status in (403,404,410):index.set('link_refresh_needed',True)
                 LOG.warning('Photo preparation failed (%s)',type(error).__name__)
-        atomic_json(self.manifest,{'schema':1,'photos':queue})
+        self.publish(queue)
         self.prune(queue)
         return len(rows),len(queue)
 
@@ -274,6 +376,11 @@ class Stream:
             with (self.root/'worker.lock').open('a') as lockfile:
                 try:fcntl.flock(lockfile,fcntl.LOCK_EX|fcntl.LOCK_NB)
                 except BlockingIOError:return
+                if self.hold.is_set():
+                    # Never defer a changed exclusion policy. Skip downloads and theme planning.
+                    if self.config.get('photo_exclusions_file'):
+                        self.purge_cached()
+                    return
                 index=Index(self.root/'index.sqlite3');now=self.clock()
                 due_full=now-index.setting('last_full')>=7*86400
                 due_recent=self.startup or now-index.setting('last_recent')>=4*3600
@@ -285,19 +392,24 @@ class Stream:
                         self.refresh(index,due_full or due_link)
                         index.set('link_refresh_needed',False);self.startup=False
                         index.set('retry_after',0);index.set('last_error',None);error=None
+                    except _Deferred:
+                        raise
                     except Exception as exc:
                         error=type(exc).__name__;index.set('retry_after',now+900);index.set('last_error',error)
                         LOG.warning('Photo metadata refresh failed (%s); retained index',error)
                 manifest=self.config.get('idle_photos_file')
-                if manifest and index.rows(float('inf')) and not index.setting('legacy_imported',False):
+                if manifest and not index.setting('legacy_imported',False) and index.count():
                     try:
                         index.import_metadata(json.loads(Path(manifest).read_text()))
                         index.set('legacy_imported',True)
                     except (OSError,ValueError):pass
+                self.checkpoint()
                 photos,queued=self.fill(index)
-                atomic_json(self.status,{'indexed_photos':len(index.rows(float('inf'))),'queued':queued,'last_full':index.setting('last_full'),
+                atomic_json(self.status,{'indexed_photos':index.count(),'queued':queued,'last_full':index.setting('last_full'),
                             'last_recent':index.setting('last_recent'),'refresh_error':error,'checked_at':self.clock(),
                             'cache_bytes':sum(p.stat().st_size for p in self.images.glob('*.jpg'))})
+        except _Deferred:
+            return
         except Exception as error:
             LOG.warning('Photo worker failed (%s)',type(error).__name__)
         finally:

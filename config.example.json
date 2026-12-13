@@ -25,6 +25,7 @@
   "photo_stream_enabled": false,
   "photo_stream_dir": "/private/photo-stream",
   "photo_stream_url_file": "/private/album-url.txt",
+  "photo_prefetch_idle_only": false,
   "photo_prefetch_count": 10,
   "photo_cache_mb": 128,
   "photo_places_file": null,

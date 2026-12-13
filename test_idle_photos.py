@@ -41,6 +41,22 @@ class PhotoTests(unittest.TestCase):
         with patch('bridge.time.monotonic', return_value=now), patch('bridge.layouts.photo'):
             self.b.step()
 
+    def test_idle_prefetch_reuses_playback_query_and_holds_on_failure(self):
+        self.b.config['photo_prefetch_idle_only'] = True
+        stream = self.b.photo_stream = Mock()
+        stream.available.return_value = []
+        for status, idle in [('STOPPED', True), ('PAUSED_PLAYBACK', True),
+                             ('PLAYING', False), ('TRANSITIONING', False)]:
+            self.b.playback.return_value = (status, {})
+            self.step(1)
+            self.assertEqual(stream.tick.call_args.kwargs, {'idle': idle})
+        self.b.playback.side_effect = OSError()
+        with self.assertRaises(OSError):
+            self.step(2)
+        self.assertEqual(stream.tick.call_args.kwargs, {'idle': False})
+        self.assertEqual(self.b.playback.call_count, 5)
+        self.assertEqual(stream.tick.call_count, 5)
+
     def test_grace_rotation_resume_and_restore(self):
         self.step(119); self.tv.upload.assert_not_called()
         self.step(120); self.assertEqual(self.current, 'PHOTO1')

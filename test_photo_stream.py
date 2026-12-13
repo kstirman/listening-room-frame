@@ -32,6 +32,59 @@ class StreamTests(unittest.TestCase):
     def tearDown(self):
         self.index.close();self.temp.cleanup()
 
+    def test_steady_queue_publishes_only_changes(self):
+        self.stream.fill(self.index)
+        previous = self.stream.manifest.stat()
+        self.index.rows = Mock(wraps=self.index.rows)
+        self.stream.fill(self.index)
+        self.index.rows.assert_called_once()
+        self.assertTrue(os.path.samestat(previous, self.stream.manifest.stat()))
+        key = Path(self.stream.queued()[0]['file']).stem
+        self.index.extra(key, {'location': 'Edited'})
+        self.stream.fill(self.index)
+        self.assertEqual(self.stream.queued()[0]['location'], 'Edited')
+        self.assertEqual(self.fetch.call_count, 3)
+
+    def test_wait_for_sustained_idle(self):
+        for _ in range(120):
+            self.stream.tick({}, idle=False)
+            self.now += 1
+        self.stream.tick({}, idle=True)
+        self.now += 9
+        self.stream.tick({}, idle=True)
+        self.assertIsNone(self.stream.thread)
+        self.now += 6
+        self.client.pages.return_value = iter([([record(31)], False)])
+        self.stream.tick({}, idle=True)
+        self.stream.thread.join(5)
+        self.assertFalse(self.stream.thread.is_alive())
+        self.assertEqual(len(self.stream.queued()), 3)
+        self.client.pages.assert_called_once()
+
+    def test_resume_during_album_page_preserves_membership(self):
+        self.index.set('last_full', 0)
+        def pages():
+            self.stream.hold.set()
+            yield [record(31)], False
+            self.fail('Requested another page')
+        self.client.pages.return_value = pages()
+        self.stream.work()
+        self.assertEqual(self.index.count(), 31)
+        self.assertEqual(self.index.setting('last_full'), 0)
+        self.assertEqual(self.index.setting('retry_after'), 0)
+        self.fetch.assert_not_called()
+
+    def test_resume_during_original_skips_fallback_without_penalty(self):
+        self.stream.startup = False
+        def interrupted(*args):
+            self.stream.hold.set()
+            raise OSError()
+        self.fetch.side_effect = interrupted
+        self.stream.work()
+        self.fetch.assert_called_once()
+        self.assertEqual(len(self.index.rows()), 30)
+        self.assertFalse(self.stream.manifest.exists())
+
     def test_incomplete_refresh_preserves_prior_membership(self):
         self.client.pages.return_value=iter([([record(40)],False)])
         with self.assertRaises(AlbumError):self.stream.refresh(self.index,True)

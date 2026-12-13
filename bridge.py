@@ -1316,10 +1316,17 @@ class Bridge:
 
     def step(self):
         self._steady_display = False
-        if self.photo_stream:
+        idle_only = self.photo_stream and self.config.get('photo_prefetch_idle_only') is True
+        if self.photo_stream and not idle_only:
             self.photo_stream.tick(self.state)
         self.phase = 'playback-query'
-        status, metadata = self.playback()
+        status = None
+        try:
+            status, metadata = self.playback()
+        finally:
+            if idle_only:
+                idle = status in ('STOPPED', 'PAUSED_PLAYBACK', 'PAUSED', 'NO_MEDIA_PRESENT')
+                self.photo_stream.tick(self.state, idle=idle)
         self.observe_playback(status, metadata)
         observer = getattr(self, 'listening', None)
         identity = None

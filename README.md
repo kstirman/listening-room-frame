@@ -49,7 +49,7 @@ The app rendered these examples using real compositions, published timings and o
 | Setup | Current support |
 | --- | --- |
 | JPLAY or BubbleUPnP controlling a compatible UPnP renderer | Supported by the existing UPnP input |
-| [Optional ConvoStreamer path](convostreamer/README.md) | Select direct or server-side DSP in the controller. Keep the bridge on the final UPnP renderer. |
+| [DSPBridge](https://github.com/kstirman/dspbridge) | Select direct or server-side DSP in the controller. Keep the bridge on the final UPnP renderer. |
 | Another controller using UPnP AVTransport | Potentially compatible; verify its renderer and metadata |
 | Qobuz through that UPnP renderer | Renderer metadata plus best-effort public-page enrichment |
 | Local files served by MinimServer | Supported; file-level enrichment is optional |
@@ -170,7 +170,7 @@ Stop the bridge and confirm the previous artwork was restored before switching. 
 
 Each address and model pair has a separate `displays/<hash>/` directory for the pairing token, artwork IDs and display history. The music catalog and cover cache stay shared. A new pair starts with empty display state. Back up the complete state directory before converting. Existing single-TV configurations retain their original state and token paths. The graphical setup tool continues to manage a single TV.
 
-See the [changelog](CHANGELOG.md) for measurements and the [DSPBridge service](convostreamer/README.md#persistent-dspbridge) for the optional processing path.
+See the [changelog](CHANGELOG.md) for measurements. [DSPBridge](https://github.com/kstirman/dspbridge) is a standalone Linux service integration for Michael Glad’s ConvoProxy and ConvoStreamer. Both projects work independently. If you use them together, configure Frame to observe the final renderer.
 
 ### Start the bridge
 

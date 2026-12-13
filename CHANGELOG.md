@@ -2,10 +2,12 @@
 
 ## 2026-12-13
 
+- Moved the optional audio service, helpers, tests and naming patch to [DSPBridge](https://github.com/kstirman/dspbridge). Existing installations should migrate service paths before updating.
+
 - Added optional TV diagonal sizing for aligned, full-screen cover grids without trimming album history.
 
 - Added named TV profiles for the command-line bridge. Each display keeps its own artwork history and pairing token. Single-TV configuration remains supported.
-- Added an opt-in persistent [DSPBridge service template](convostreamer/README.md#persistent-dspbridge) and a tested, optional ConvoStreamer renderer name patch. Direct output remains available.
+- Added an opt-in persistent [DSPBridge service template](https://github.com/kstirman/dspbridge#installation) and a tested, optional ConvoStreamer renderer name patch. Direct output remains available.
 
 ## 2026-12-12
 

@@ -53,3 +53,6 @@ music-context.json
 trial.env
 ConvoProxy-3/
 rollback24/
+
+# Optional native UPnP observer build products
+/rust-observer/target/

@@ -101,6 +101,10 @@ def validate_config(data):
         result['spotify_token_file'] = path
         result['poll_seconds'] = 5
     elif source == 'upnp':
+        if 'upnp_observer' in data:
+            if data['upnp_observer'] not in ('python', 'rust'):
+                raise ValueError('Choose python or rust for the UPnP observer.')
+            result['upnp_observer'] = data['upnp_observer']
         url = data.get('renderer_control_url', '')
         parsed = urlparse(url)
         if parsed.scheme not in ('http', 'https') or parsed.username or parsed.password or parsed.fragment:

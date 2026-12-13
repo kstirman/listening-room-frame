@@ -75,9 +75,8 @@ class PlaybackPathTests(unittest.TestCase):
             recovery.inventory(*args)
 
     def test_forwarded_track_preserves_direct_album_identity(self):
-        bridge = Bridge.__new__(Bridge)
-        bridge.roon = bridge.sonos = bridge.spotify = None
-        bridge.config = {"local_art_hosts": []}
+        bridge = Bridge({"local_art_hosts": []}, self.root / "display")
+        self.addCleanup(bridge.session.close)
         for uri in ("https://media.example/direct", "http://proxy.example/stream"):
             xml = ('<item id="qobuz/track/1" parentID="qobuz/album/demo">'
                    '<title>Rain</title><album>Clouds</album><artist>Duo</artist>'

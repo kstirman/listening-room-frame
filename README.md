@@ -132,6 +132,7 @@ For Roon, use [the Roon setup guide](roon/README.md) and `config.roon.example.js
 Edit `config.json` for UPnP:
 
 - `tv`: Frame hostname or IP. `tv_model`: exact model identifier expected by the safety check.
+- `upnp_observer`: defaults to `python`. An [optional Rust decoder and offline comparison](rust-observer/README.md) are available for UPnP.
 - `renderer`: renderer HTTP base URL. Optionally set `renderer_control_url`.
 - For local-library playback, `minim_control`: actual MinimServer ContentDirectory control URL, including its server UUID.
 - `local_art_hosts`: allowed local hosts serving playback resources and covers; list hostnames/IPs without schemes or ports.

@@ -34,7 +34,8 @@ import reviewed_catalog
 import classical
 import dates
 import safe_requests
-from playback_text import limit_texts
+import upnp_observer
+from upnp_observer import metadata_values  # Preserve the public decoder import.
 from cover_images import normalized_cover
 from roon_source import RoonSource
 from sonos_source import SonosSource
@@ -47,12 +48,6 @@ from samsungtvws.art.art import SamsungTVArt
 LOG = logging.getLogger('frame-art')
 SERVICE = 'urn:schemas-upnp-org:service:AVTransport:1'
 ERROR_RETRY_SECONDS = 5
-MAX_UPNP_METADATA_CODEPOINTS = 131_072
-MAX_UPNP_METADATA_UTF8_BYTES = 262_144
-UPNP_DISPLAY_FIELDS = ('title', 'album', 'artist', 'albumArtist', 'composer',
-                       'conductor', 'orchestra', 'performer', 'soloist', 'genre',
-                       'date', 'work', 'group', 'movement', 'movementName',
-                       'movementNumber')
 TV_RESPONSE_BYTES = 100_000
 SOAP_RESPONSE_BYTES = 2_000_000
 BROWSE_TOTAL_BYTES = 8_000_000
@@ -93,67 +88,6 @@ class MetaParser(HTMLParser):
                 pass
 
 
-def _metadata_values(root):
-    result = {}
-    for item in root.iter():
-        if item.tag.split('}')[-1] == 'item':
-            result['object_id'] = item.get('id', '')
-            match = re.fullmatch(r'qobuz/album/([a-zA-Z0-9]+)', item.get('parentID', ''))
-            if not match:
-                # BubbleUPnP may prefix albums with its browse/search context.
-                # Require a Qobuz root and a terminal album/track pair; never
-                # infer identity from a proxy URL or fetch the context as a URL.
-                match = re.fullmatch(
-                    r'qobuz/(?:[a-zA-Z0-9_-]+/)*albums/([a-zA-Z0-9]+)/[0-9]+',
-                    item.get('id', ''))
-            if match:
-                result['album_id'] = match[1]
-        name = item.tag.split('}')[-1]
-        if name in ('albumArtURI', 'album', 'title', 'genre', 'date') and item.text:
-            result[name] = item.text
-        if name in ('artist', 'author') and item.text:
-            role = item.get('role', '').lower()
-            key = {'albumartist': 'albumArtist', 'composer': 'composer',
-                   'conductor': 'conductor', 'orchestra': 'orchestra',
-                   'performer': 'performer', 'soloist': 'soloist'}.get(role)
-            if not role:
-                key = 'artist'
-            if key:
-                existing = result.get(key, '').split('; ') if result.get(key) else []
-                if item.text not in existing:
-                    result[key] = '; '.join(existing + [item.text])
-        if name == 'userAnnotation' and item.text and item.text.startswith('tag.'):
-            field, separator, value = item.text[4:].partition('=')
-            key = {'work': 'work', 'group': 'group', 'movement': 'movement',
-                   'movementname': 'movementName', 'movementnumber': 'movementNumber'}.get(field.lower())
-            if key and separator:
-                result[key] = value
-        if name == 'res' and item.text:
-            result['resource'] = item.text
-            duration = timing.seconds(item.get('duration'))
-            if duration: result['duration_seconds'] = duration
-    fields = [name for name in UPNP_DISPLAY_FIELDS if name in result]
-    for name, value in zip(fields, limit_texts([result[name] for name in fields])):
-        result[name] = value
-    return result
-
-
-def metadata_values(xml):
-    if isinstance(xml, bytes):
-        if len(xml) > MAX_UPNP_METADATA_UTF8_BYTES:
-            return {}
-    elif isinstance(xml, str):
-        sample = xml[:MAX_UPNP_METADATA_CODEPOINTS + 1]
-        if (len(sample) > MAX_UPNP_METADATA_CODEPOINTS
-                or len(sample.encode('utf-8')) > MAX_UPNP_METADATA_UTF8_BYTES):
-            return {}
-    else:
-        return {}
-    root = xml_root(xml, max_bytes=SOAP_RESPONSE_BYTES, max_depth=32,
-                    max_nodes=10_000, max_text=1_500_000)
-    return _metadata_values(root)
-
-
 class ArtworkUnavailable(Exception):
     """No verified artwork is available for the current album."""
 
@@ -164,6 +98,8 @@ class Bridge:
         source = config.get('source', 'upnp')
         if source not in ('upnp', 'roon', 'sonos', 'spotify'):
             raise ValueError('Unsupported playback source')
+        if source == 'upnp':
+            self._upnp = upnp_observer.Observer(config.get('upnp_observer', 'python'))
         self.roon = RoonSource(config['roon_state_dir']) if source == 'roon' else None
         self.sonos = SonosSource(config.get('sonos_uid')) if source == 'sonos' else None
         self.spotify = SpotifySource(config.get('spotify_token_file')) if source == 'spotify' else None
@@ -304,15 +240,11 @@ class Bridge:
             return status, metadata
         status = self.soap('GetTransportInfo').get('CurrentTransportState')
         if status != 'PLAYING':
+            self._upnp.clear()
             return status, {}
         position = self.soap('GetPositionInfo')
         self._listening_position = listening_stats.position(position.get('RelTime'))
-        metadata = position.get('TrackMetaData')
-        result = metadata_values(metadata) if metadata and metadata != 'NOT_IMPLEMENTED' else {}
-        duration = timing.seconds(position.get('TrackDuration'))
-        if duration: result['duration_seconds'] = duration
-        uri = position.get('TrackURI') or result.get('resource', '')
-        self._media_fingerprint = hashlib.sha256(uri.encode()).hexdigest()[:12] if uri else 'missing'
+        result, uri, self._media_fingerprint = self._upnp.decode(position)
         if urlparse(uri).hostname in self.config['local_art_hosts']:
             result['resource'] = uri
             if not result.get('albumArtURI'):
@@ -367,7 +299,7 @@ class Bridge:
                 if len(items) != count:
                     raise ValueError('Library browse counter mismatch')
                 for item in items:
-                    values = _metadata_values(item)
+                    values = upnp_observer.metadata_fields(item)
                     resource = values.get('resource')
                     if resource:
                         index[resource] = values

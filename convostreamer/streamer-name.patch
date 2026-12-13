@@ -1,0 +1,75 @@
+--- a/soap.go
++++ b/soap.go
+@@ -1477,10 +1477,13 @@
+ 		res.SetText("uuid:" + get_conf("ConvoProxy_GUID_Streamer"))
+ 	}
+ 
+-	for _, res := range doc.FindElements("//friendlyName") {
++	name := strings.TrimSpace(get_conf("ConvoProxy_StreamerName"))
++	if name == "" {
+ 		stn, _ := os.Hostname()
+-		res.SetText(fmt.Sprintf("ConvoStreamer-%s", stn))
+-		//res.SetText(fmt.Sprintf("ConvoStreamer UPNP"))
++		name = fmt.Sprintf("ConvoStreamer-%s", stn)
++	}
++	for _, res := range doc.FindElements("//friendlyName") {
++		res.SetText(name)
+ 	}
+ 
+ 	urls := []string{"url", "SCPDURL", "controlURL", "eventSubURL"}
+--- /dev/null
++++ b/streamer_name_test.go
+@@ -0,0 +1,53 @@
++package main
++
++import (
++	"encoding/xml"
++	"os"
++	"testing"
++)
++
++func TestStreamerFriendlyName(t *testing.T) {
++	// Exercise the real settings reader and device XML generator in isolation.
++	oldConfig, oldRead := config, config_read
++	t.Cleanup(func() { config, config_read = oldConfig, oldRead })
++	t.Chdir(t.TempDir())
++	for _, dir := range []string{"var", "XML"} {
++		if err := os.Mkdir(dir, 0700); err != nil {
++			t.Fatal(err)
++		}
++	}
++	const desc = `<root xmlns="urn:schemas-upnp-org:device-1-0"><device><friendlyName>Example</friendlyName><UDN>uuid:placeholder</UDN><serviceList><service><controlURL>/control</controlURL></service></serviceList></device></root>`
++	if err := os.WriteFile("XML/Desc.xml", []byte(desc), 0600); err != nil {
++		t.Fatal(err)
++	}
++	host, _ := os.Hostname()
++	fallback := "ConvoStreamer-" + host
++	for _, tc := range []struct{ label, setting, want string }{
++		{"absent", "", fallback},
++		{"empty", "ConvoProxy_StreamerName =", fallback},
++		{"whitespace", "ConvoProxy_StreamerName =   \t ", fallback},
++		{"override", "ConvoProxy_StreamerName =  Studio  ", "Studio"},
++		{"xml", "ConvoProxy_StreamerName = Café & <Room>", "Café & <Room>"},
++		{"last value", "ConvoProxy_StreamerName = Old\r\nConvoProxy_StreamerName = New", "New"},
++		{"reset", "ConvoProxy_StreamerName = Old\nConvoProxy_StreamerName =", fallback},
++	} {
++		t.Run(tc.label, func(t *testing.T) {
++			config, config_read = make(map[string]string), false
++			data := "ConvoProxy_GUID_Streamer = example\r\n" + tc.setting + "\r\n"
++			if err := os.WriteFile(config_file, []byte(data), 0600); err != nil {
++				t.Fatal(err)
++			}
++			var got struct {
++				Name    string `xml:"device>friendlyName"`
++				UDN     string `xml:"device>UDN"`
++				Control string `xml:"device>serviceList>service>controlURL"`
++			}
++			if err := xml.Unmarshal([]byte(gen_dev_str_xml("192.0.2.1")), &got); err != nil {
++				t.Fatal(err)
++			}
++			if got.Name != tc.want || got.UDN != "uuid:example" || got.Control != "/streamer/control" {
++				t.Fatalf("got %+v, want name %q with original identity and route", got, tc.want)
++			}
++		})
++	}
++}

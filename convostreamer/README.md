@@ -45,3 +45,19 @@ Select the direct renderer again in each controller, start a fresh queue and con
 The Python helper `convostreamer.recovery.inventory(root, original_filters, config, unit)` takes four absolute pathlib paths and returns a map of archive names to local files. It includes the private trial payload, settings, deployed banks, original WAVs, launch files and unit. Use only with a private backup destination and appropriate licensing. It does not transfer files. Preserve the interrupted snapshots separately if needed. Back up controller preferences separately too. Verify a restore in fresh staging, recreate empty filter directories and recheck dependencies, permissions, identities and expiry before starting. Keep the restored service stopped until deliberately selected.
 
 From the repository root, run `python -m unittest test_convostreamer` for the synthetic checks. These tests do not exercise the vendor binary or confirm sound quality on your equipment.
+
+## Optional renderer name
+
+[streamer-name.patch](streamer-name.patch) targets the ConvoProxy build 1072 Go source. It changes the UPnP renderer label only. The media server name, renderer UUID and transport URLs stay unchanged. The source excerpts are covered by the [ConvoProxy MIT license](ConvoProxy-LICENSE).
+
+In a disposable copy of the matching vendor source with its Go dependencies available, apply the patch and run the synthetic tests. Use Go 1.24 or later for the test directory helper. The tested compiler was Go 1.27.4.
+
+```sh
+patch -p1 < /path/to/streamer-name.patch
+go test -vet=off -run '^TestStreamerFriendlyName$' .
+go build -o convoproxy-custom .
+```
+
+Back up the executable, settings and service configuration before deploying. With the service stopped, set a single line in `var/settings.txt`, for example `ConvoProxy_StreamerName = Studio`. Set the readiness check's `STREAMER_NAME` to the same label and update the executable path and checksum pin for the reviewed build. Restart and refresh the controller's output list.
+
+An absent or blank setting preserves `ConvoStreamer-<hostname>`. To revert the label, remove the setting and restore the expected default in the readiness check before restarting. For a full rollback restore the original executable, settings and service configuration together. Recheck compatibility before applying this patch to another release.

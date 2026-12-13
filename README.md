@@ -1,34 +1,46 @@
 # Listening Room Frame
 
-Turn a Samsung Frame in Art Mode into a record sleeve for the music playing on your hi-fi. Start a track from your usual controller and the cover fills the left side of the TV. Alongside it you can see the track title and, when credits are available, who played on that recording.
+Turn a Samsung Frame in Art Mode into a record sleeve for the music playing on your hi-fi. Start a track with your usual controller. Across the room you can see the work, who’s playing, and where this movement fits in the performance.
 
-![Folded Light by the Vela Quay Trio, with piano, double bass and drum credits for Glass Stair](docs/images/now-playing.jpg)
+![Claude Debussy’s La Mer, with Hokusai’s wave against a Turner seascape. Jeux de vagues is highlighted as movement two of three.](docs/images/la-mer.jpg)
 
-*Gallery note: the public app rendered these examples using fictional records, musicians and credits. The sleeves were designed for this demo. The illustrated landscape and composer portrait were generated for it.*
+*Jeux de vagues* lasts 6:06 in Ernest Ansermet’s recording of Debussy’s *La Mer*. The short gold segment sits between two longer movements. Look closely at the sleeve. Debussy chose [the same wave for the first edition of the score](https://www.metmuseum.org/perspectives/debussy-la-mer).
 
-The bridge runs on an always-on computer on your home network. It reads the selected playback source, renders a 4K image and sends it to the Frame over its local Art Mode interface. Your hi-fi handles the audio. Once the bridge is set up on that host, the display works with your laptop closed.
+[Install the bridge](#install) · [Choose a playback source](#choose-your-playback-source) · [Set up the TV](SETUP.md) · [Gallery sources](docs/gallery.md)
 
-[Install the bridge](#install) · [Set up the TV and playback source](SETUP.md) · [Choose a playback source](#choose-your-playback-source)
+The bridge runs on an always-on computer on your home network. It reads the selected playback source, renders a 4K image and sends it to the Frame over its local Art Mode interface. Your hi-fi handles the audio. The display works with your laptop closed.
 
 ## On the screen
 
-**Recording credits.** On “Glass Stair,” the card answers a listening-room question at a glance: who’s on piano? The public renderer can display supplied track credits or a [reviewed musical connection](MUSICAL-CONTEXT.md). Credit coverage depends on what your sources supply.
+### Hearing the parts of a whole
 
-### Illustrated album backgrounds
+A record can contain two symphonies. A player can call both of their finales “Allegro.” The classical view keeps the composer, work, movement, orchestra and conductor together. Here the sleeve lists Beethoven’s Fifth and Seventh, while the strip counts just the four movements of the Fifth.
 
-![Estuary Suite sleeve against a coastal marsh with an illustrated portrait of fictional composer Orla Venn and a listening note for Reed Channel](docs/images/pastoral-background.jpg)
+![Carlos Kleiber and the Wiener Philharmoniker playing the third movement of Beethoven’s Fifth. The 5:09 scherzo is the shortest of the four movements.](docs/images/fifth-3.jpg)
 
-For *Estuary Suite*, the sleeve sits beside a portrait of its composer above a tidal marsh. As the music moves into “Reed Channel,” the card gives you a phrase to listen for. Each movement can carry its own note while the landscape stays in place.
+**One performance, four views.** Each row below shows the same strip at the start of a different movement. Segment widths follow the recorded lengths. Gold marks the movement you’re hearing. It stays still until the track changes.
 
-Choose the editions you want to illustrate. The bridge can use a saved background or, if you enable paid generation, create one for an approved edition using an optional portrait you supply. It saves the result for repeat plays. Albums without a backdrop use the standard cover layout. [Configure album backgrounds and portrait references](#optional-album-backgrounds-and-local-listening-counts)
+<img src="docs/images/four-movements.png" width="680" alt="Four successive highlights for the Fifth, lasting 7:22, 10:00, 5:09 and 10:50.">
 
-**Classical recordings.** The standard cover view shows the same work with its composition year, recording year and three movement lengths. The highlighted segment places “Reed Channel” within the suite.
+Listen as the scherzo runs straight into the finale. The third segment gives way to the longest one. With an optional album background, a listening note can draw attention to the change in orchestration.
 
-![Estuary Suite in the classical layout with the second of three movements highlighted](docs/images/classical.jpg)
+![The fourth movement of Beethoven’s Fifth against a landscape by Frederic Edwin Church. The final segment is gold and the note points out the trombones.](docs/images/finale.jpg)
 
-**Between records.** During playback, a collage can bring back up to 28 recent covers. When playback stops, the bridge can return to the previous artwork after the idle timeout. Optional features include [idle photos](#idle-photos) and [edition-specific backgrounds](#optional-album-backgrounds-and-local-listening-counts).
+### When the parts have names
 
-![Twenty-eight original demo sleeves arranged in seven columns and four rows](docs/images/recent-albums.jpg)
+In this example the tracks are named for planets. *Jupiter* is part four of seven, between *Mercury* and *Saturn*. The legend gives every duration, even when the segment is too narrow to hold a label.
+
+![Gustav Holst’s The Planets with Charles Dutoit and the Montreal orchestra. Jupiter is highlighted as part four of seven, lasting 8:01.](docs/images/planets.jpg)
+
+The bridge needs an ordered group with durations to draw the strip. If the grouping is uncertain, it can still show the current track’s length. See [how works are grouped](#track-duration-and-composition-context).
+
+### Between records
+
+During playback, a collage can bring back up to 28 recent covers. When playback stops, the bridge can return to the previous artwork after the idle timeout.
+
+![Twenty-eight original sleeves, including Ravel’s Miroirs with Monet’s Water Lilies and Bach’s Sonatas and Partitas with Harnett’s The Old Violin.](docs/images/recent-albums.jpg)
+
+The app rendered these examples using real compositions, published timings and original sleeve designs made with public-domain art. [Recording and artwork credits](docs/gallery.md) document each pairing. Optional features include [album backgrounds](#optional-album-backgrounds-and-local-listening-counts), [musical connections](MUSICAL-CONTEXT.md) and [idle photos](#idle-photos).
 
 ## Choose your playback source
 

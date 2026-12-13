@@ -48,3 +48,8 @@ spotify-state/
 
 # Reviewed musical relationships and listening context are private.
 music-context.json
+
+# Private ConvoStreamer trial inputs.
+trial.env
+ConvoProxy-3/
+rollback24/

@@ -37,6 +37,7 @@ Choose the editions you want to illustrate. The bridge can use a saved backgroun
 | Setup | Current support |
 | --- | --- |
 | JPLAY or BubbleUPnP controlling a compatible UPnP renderer | Supported by the existing UPnP input |
+| [Optional ConvoStreamer path](convostreamer/README.md) | Select direct or server-side DSP in the controller. Keep the bridge on the final UPnP renderer. |
 | Another controller using UPnP AVTransport | Potentially compatible; verify its renderer and metadata |
 | Qobuz through that UPnP renderer | Renderer metadata plus best-effort public-page enrichment |
 | Local files served by MinimServer | Supported; file-level enrichment is optional |

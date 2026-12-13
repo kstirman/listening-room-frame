@@ -1,0 +1,22 @@
+[Unit]
+Description=Optional ConvoStreamer trial
+After=minimserver.service
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/convostreamer/trial.env
+Environment=GOMEMLIMIT=96MiB GODEBUG=madvdontneed=1,gctrace=0
+NoNewPrivileges=yes
+UMask=0077
+MemoryMax=768M
+Restart=on-failure
+RestartPreventExitStatus=1 124
+RestartSec=15
+TimeoutStopSec=8
+TimeoutStartSec=120
+StandardOutput=null
+StandardError=journal
+ExecStart=/usr/bin/python3 -B %h/.config/convostreamer/trial.py
+ExecStartPost=/usr/bin/python3 -B %h/.config/convostreamer/ready.py

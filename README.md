@@ -158,11 +158,13 @@ For a bridge launched with `--config`, you can replace the two TV fields in your
 {
   "active_tv": "main",
   "tv_profiles": {
-    "main": {"tv": "main.local", "tv_model": "REPLACE_MAIN_MODEL"},
-    "test": {"tv": "test.local", "tv_model": "REPLACE_TEST_MODEL"}
+    "main": {"tv": "main.local", "tv_model": "REPLACE_MAIN_MODEL", "tv_size_inches": 65},
+    "test": {"tv": "test.local", "tv_model": "REPLACE_TEST_MODEL", "tv_size_inches": 55}
   }
 }
 ```
+
+Optional `tv_size_inches` sets the screen diagonal per profile or at the top level. A profile overrides the shared value. The 4K collage uses up to 7 × 4 cells at 60 inches and above, 5 × 3 at 48–59 inches and 4 × 2 below 48 inches. With fewer covers it uses the newest complete grid and keeps the rest of the history. Soft color fills unused space around each uncropped sleeve. Omit the setting for the original collage. Single-album and photo layouts are unchanged.
 
 Stop the bridge and confirm the previous artwork was restored before switching. Set `active_tv` to the desired profile and start the bridge. Only the selected TV is contacted. If it is unavailable, the bridge waits for that TV. Pair each TV if prompted. Use stable addresses and the exact reported models.
 

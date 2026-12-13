@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- Added optional TV diagonal sizing for aligned, full-screen cover grids without trimming album history.
+
 - Added named TV profiles for the command-line bridge. Each display keeps its own artwork history and pairing token. Single-TV configuration remains supported.
 - Added an opt-in persistent [DSPBridge service template](convostreamer/README.md#persistent-dspbridge) and a tested, optional ConvoStreamer renderer name patch. Direct output remains available.
 

@@ -146,7 +146,34 @@ def spotify(cover_path, metadata, output):
     canvas.save(output, quality=95)
 
 
-def collage(history, root, output):
+def collage_grid(count, inches):
+    # Complete rows only. Each step keeps cells close to square on a 16:9 panel.
+    grids = [(7, 4), (5, 3), (4, 2), (3, 2), (2, 1), (1, 1)]
+    max_columns = 7 if inches >= 60 else 5 if inches >= 48 else 4
+    return next((c, r) for c, r in grids if c <= max_columns and c*r <= count)
+
+
+def grid_collage(history, root, output, inches):
+    canvas = Image.new('RGB', (3840, 2160))
+    columns, rows = collage_grid(len(history), inches)
+    for index, entry in enumerate(history[:columns * rows]):
+        row, col = divmod(index, columns)
+        x, y = col * canvas.width // columns, row * canvas.height // rows
+        width = (col + 1) * canvas.width // columns - x
+        height = (row + 1) * canvas.height // rows - y
+        with normalized_cover(Path(root)/entry['cover']) as cover:
+            # Fill the cell behind the complete sleeve with soft matching color.
+            tile = ImageOps.fit(cover, (32, 32)).filter(ImageFilter.GaussianBlur(5))
+            tile = tile.resize((width, height), Image.Resampling.BILINEAR)
+            art = ImageOps.contain(cover, tile.size, Image.Resampling.LANCZOS)
+            tile.paste(art, ((width-art.width)//2, (height-art.height)//2))
+            canvas.paste(tile, (x, y))
+    canvas.save(output, quality=95, subsampling=0)
+
+
+def collage(history, root, output, *, inches=None):
+    if inches is not None and history:
+        return grid_collage(history, root, output, inches)
     canvas = Image.new('RGB', (3840,2160), (24,25,27))
     count = len(history)
     # Square artwork, 7 x 4 at capacity: nearly fills 16:9 without cropping.

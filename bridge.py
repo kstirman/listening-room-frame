@@ -96,8 +96,14 @@ class ArtworkUnavailable(Exception):
 
 def display_profile(config, root):
     """Select one display without changing the shared catalog or contacting other TVs."""
+    def sized(settings):
+        inches = settings.get('tv_size_inches')
+        if 'tv_size_inches' in settings and (type(inches) not in (int, float) or not 1 <= inches <= 300):
+            raise ValueError('Expected tv_size_inches between 1 and 300')
+        return settings
+
     if 'tv_profiles' not in config and 'active_tv' not in config:
-        return config, root
+        return sized(config), root
     profiles, key = config.get('tv_profiles'), config.get('active_tv')
     if not isinstance(profiles, dict) or not isinstance(key, str) or key not in profiles:
         raise ValueError('Choose an active_tv from tv_profiles')
@@ -110,7 +116,10 @@ def display_profile(config, root):
     if not isinstance(model, str) or not model.strip():
         raise ValueError('Expected a TV model')
     identity = hashlib.sha256(json.dumps([host.lower(), model]).encode()).hexdigest()
-    return dict(config, tv=host, tv_model=model), root / 'displays' / identity
+    selected = dict(config, tv=host, tv_model=model)
+    if 'tv_size_inches' in entry:
+        selected['tv_size_inches'] = entry['tv_size_inches']
+    return sized(selected), root / 'displays' / identity
 
 
 class Bridge:
@@ -1130,10 +1139,14 @@ class Bridge:
             return
         if now < self.next_collage or not self.state.get('history'):
             return
-        revision = '|'.join(entry['key'] for entry in self.state['history'])
+        history = self.state['history']
+        inches = self.config.get('tv_size_inches')
+        revision = '|'.join(entry['key'] for entry in history)
+        if inches is not None:
+            revision = f'grid-v1:{inches}:' + revision
         if self.state.get('collage_revision') != revision or not self.state.get('collage_image'):
             output = self.root / 'collage.jpg'
-            layouts.collage(self.state['history'], self.root, output)
+            layouts.collage(history, self.root, output, inches=inches)
             content = tv.upload(str(output), matte='none')
             old = self.state.get('collage_image')
             if old:

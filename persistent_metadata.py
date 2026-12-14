@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 import gzip
 import requests
 import background_priority
+import timing
 from network_limits import fetch
 
 LOG = logging.getLogger(__name__)
@@ -39,6 +40,75 @@ UA = 'ListeningRoomFrame/1.0 (https://github.com/kstirman/listening-room-frame)'
 
 def canonical(value):
     return ' '.join(unicodedata.normalize('NFKC', str(value or '')).casefold().split())
+
+
+def track_title_matches(title, row):
+    """A controller may include the exact work heading before the track title."""
+    work, name = row.get('work'), row.get('title')
+    return bool(name and (canonical(title) == canonical(name) or
+                          (work and canonical(title) == canonical(f'{work}: {name}'))))
+
+
+def ordered_tracks(source, record, aid):
+    """JSON object keys are sorted in storage and cannot establish album order."""
+    tracks = record.get('tracks')
+    if not isinstance(tracks, dict):
+        return {}
+    count = len(tracks)
+    if not 2 <= count <= 1000 or any(
+            not re.fullmatch(r'[0-9]+', tid) or not isinstance(row, dict)
+            or not isinstance(row.get('title'), str) or not row['title'].strip()
+            or not timing.seconds(row.get('duration_seconds'))
+            for tid, row in tracks.items()):
+        return {}
+    if source == 'jplay':
+        if (record.get('album_id') != aid or str(record.get('volumes')) != '1'
+                or str(record.get('expected_tracks')) != str(count)):
+            return {}
+        positions = {str(row.get('track_number')): tid for tid, row in tracks.items()}
+        order = [positions.get(str(i)) for i in range(1, count + 1)]
+    else:
+        order = record.get('track_order')
+        if any(row.get('_catalog_album_id') != aid or row.get('_catalog_track_id') != tid
+               or row.get('_catalog_complete') is not True
+               or row.get('_catalog_expected_tracks') != count for tid, row in tracks.items()):
+            return {}
+    if (not isinstance(order, list) or len(order) != count
+            or not all(isinstance(tid, str) for tid in order) or set(order) != set(tracks)):
+        return {}
+    return {tid: dict(tracks[tid], _catalog_complete=True) for tid in order}
+
+
+def cached_composition(metadata, fields, sources):
+    """Accept only complete, compatible source order and an identified movement."""
+    match = re.fullmatch(r'qobuz/track/([0-9]+)', metadata.get('object_id', ''))
+    duration = timing.seconds(metadata.get('duration_seconds'))
+    if not match or not duration or not metadata.get('title') or not fields.get('work'):
+        return None
+    result = None
+    for source, record in sources.items():
+        rows = ordered_tracks(source, record, metadata['album_id'])
+        if not rows:
+            continue
+        row = rows.get(match[1])
+        number = timing.number(fields)
+        album = record if source == 'jplay' else record['album']
+        if (not row or not track_title_matches(metadata['title'], row)
+                or timing.seconds(row['duration_seconds']) != duration
+                or not album.get('album') or canonical(fields.get('album')) != canonical(album['album'])
+                or (metadata.get('version') and canonical(metadata['version']) != canonical(row.get('version')))
+                or (number and number != timing.number(row))
+                or any(not row.get(k) or canonical(fields.get(k)) != canonical(row[k])
+                       for k in ('work', 'composer'))):
+            return None
+        candidate = timing.composition(rows, match[1])
+        if not candidate or (result and candidate != result):
+            return None
+        # JPLAY has no heading scope to distinguish interrupted or repeated performances.
+        if source == 'jplay' and sum(r.get('work') == row['work'] for r in rows.values()) != len(candidate['durations']):
+            return None
+        result = candidate
+    return result
 
 
 def filled(value):
@@ -124,7 +194,7 @@ class Cache:
     def jplay(self, metadata):
         aid = metadata.get('album_id')
         album = self.get('jplay', aid) if aid else None
-        if not album:return {}, None
+        if not album or album.get('album_id') != aid:return {}, None
         # An exact provider ID is mandatory; never infer a track from duration.
         result = {k: album[k] for k in ('album', 'artist', 'releaseDate', 'genre') if album.get(k)}
         if album.get('artist'):result['albumArtist'] = album['artist']
@@ -135,7 +205,9 @@ class Cache:
             expected, actual = track.get('duration_seconds'), metadata.get('duration_seconds')
             title = metadata.get('title')
             if ((actual and expected and abs(float(actual)-float(expected)) > 1)
-                    or (title and canonical(title) != canonical(track.get('title')))):
+                    or (title and canonical(title) != canonical(track.get('title')) and not (
+                        timing.seconds(actual) and timing.seconds(actual) == timing.seconds(expected)
+                        and track_title_matches(title, track)))):
                 return result, album
             result.update({k: track[k] for k in ('title','artist','composer','work','duration_seconds') if track.get(k)})
         return result, album
@@ -270,9 +342,11 @@ class Resolver:
     def identity(album):
         return album['album_id']+':'+hashlib.sha256(json.dumps(album,sort_keys=True).encode()).hexdigest()
 
-    def lookup(self, metadata):
+    def lookup(self, metadata, *, sources=None):
         fields, album = self.cache.jplay(metadata)
         if not album:return fields
+        if sources is not None:
+            sources['jplay'] = album
         identity = self.identity(album)
         saved = self.cache.get('musicbrainz-album',identity)
         if saved:

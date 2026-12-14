@@ -18,7 +18,7 @@ import re
 import sqlite3
 import threading
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlparse
 import local_composition
 import local_match
 import timing
@@ -539,6 +539,50 @@ class Store:
                     candidates[path] = item
                 context = local_composition.build(candidates,str(target))
             return fields,context
+
+    @available()
+    def local_sibling(self, metadata, root, prefix):
+        """Resolve a missing transport filename inside its original library folder.
+
+        Only return display facts. Never turn this inference into a media URL,
+        an artwork identity or authorization for a paid background.
+        """
+        uri = urlparse(metadata['resource'])
+        title, album, artist = (key(metadata.get(k)) for k in ('title', 'album', 'artist'))
+        duration = timing.seconds(metadata.get('duration_seconds'))
+        if not (title and album and artist and duration and prefix and prefix.endswith('/')
+                and uri.path.startswith(prefix)):
+            return None
+        relative = unquote(re.sub(r'\*([0-9a-fA-F]{2})', r'%\1', uri.path[len(prefix):]))
+        if (not relative or '\\' in relative or '\ufffd' in relative or
+                any(part in ('', '.', '..') for part in relative.split('/'))):
+            return None
+        root = Path(root).resolve()
+        missing = root / relative
+        # A changed file or a retired catalog path must not pick up a sibling.
+        if missing.parent.resolve() != missing.parent or os.path.lexists(missing):
+            return None
+        with self.connect() as db:
+            if db.execute('SELECT 1 FROM local_tracks WHERE path=?', (str(missing),)).fetchone():
+                return None
+            aliases = db.execute(
+                'SELECT path,artist FROM aliases WHERE title=? AND album=? '
+                'AND duration BETWEEN ? AND ? LIMIT 65',
+                (title, album, duration-1, duration+1)).fetchall()
+        if len(aliases) > 64:
+            return None
+        # Some controllers render an entire semicolon-separated credit with
+        # commas. Preserve every name in order, including commas inside a name.
+        matches = {Path(path) for path, credit in aliases
+                   if Path(path).parent == missing.parent and
+                   artist in (credit, re.sub(r'\s*;\s*', ', ', credit))}
+        if len(matches) != 1:
+            return None
+        candidate = matches.pop()
+        if candidate.resolve() != candidate:
+            return None
+        resource = 'http://local.invalid' + prefix + quote(candidate.relative_to(root).as_posix())
+        return self.local(resource, root, prefix)
 
     @available((None, 'local_unavailable'))
     def match_local(self, metadata, root, prefix):

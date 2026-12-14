@@ -641,7 +641,7 @@ class Bridge:
         self.pages[album_id] = page
         return page
 
-    def fill_qobuz_gaps(self, metadata, fields, research=False):
+    def fill_qobuz_gaps(self, metadata, fields, research=False, *, sources=None):
         """Reuse an exact release response across tracks and restarts."""
         album_id = metadata['album_id']
         if not re.fullmatch(r'[A-Za-z0-9]{1,64}', album_id):
@@ -668,16 +668,21 @@ class Bridge:
             brand = product.get('brand')
             header = {'album': product.get('name'), 'albumArtist': brand.get('name') if isinstance(brand, dict) else None,
                       'releaseDate': product.get('releaseDate') or product.get('datePublished')}
-            record = {'album': header, 'tracks': auto_catalog.parsed_rows(page, album_id)}
+            tracks = auto_catalog.parsed_rows(page, album_id)
+            record = {'album': header, 'tracks': tracks, 'track_order': list(tracks)}
             cache.write([(source, album_id, record)])
+        if sources is not None:
+            sources[source] = record
         header = dict(record['album'])
         if fields.get('artist') or fields.get('albumArtist'):
             header.pop('albumArtist', None)
         result = persistent_metadata.merge_missing(fields, header)
         track_id = re.fullmatch(r'qobuz/track/([0-9]+)', metadata.get('object_id', ''))
         row = record['tracks'].get(track_id[1], {}) if track_id else {}
-        if (row and (not fields.get('title') or auto_catalog.canonical(fields['title']) == auto_catalog.canonical(row.get('title')))
-                and (not fields.get('duration_seconds') or timing.seconds(fields['duration_seconds']) == timing.seconds(row.get('duration_seconds')))):
+        duration = timing.seconds(fields.get('duration_seconds'))
+        if (row and (not fields.get('title') or auto_catalog.canonical(fields['title']) == auto_catalog.canonical(row.get('title'))
+                     or (duration and persistent_metadata.track_title_matches(fields['title'], row)))
+                and (not fields.get('duration_seconds') or duration == timing.seconds(row.get('duration_seconds')))):
             result = persistent_metadata.merge_missing(result, {k:v for k,v in row.items() if not k.startswith('_')})
         return result
 
@@ -701,7 +706,8 @@ class Bridge:
         cache_key = (track, metadata.get('title', ''), timing.seconds(metadata.get('duration_seconds')), metadata.get('album', ''), metadata.get('artist', ''))
         cache_key += (metadata.get('album_id'), auto_catalog.artwork_edition(metadata.get('albumArtURI')))
         if metadata.get('resource') and self.config.get('library_root') and not metadata.get('album_id'):
-            cache_key += (int(time.monotonic() // 60),)
+            # A controller may reuse its object ID for another local resource.
+            cache_key += (int(time.monotonic() // 60), hash(metadata['resource']))
         cache_key += (self.music_catalog.cache_revision(),)
         if self.config.get('recording_research_enabled'):
             cache_key += (int(time.time() // 3600),)
@@ -715,8 +721,9 @@ class Bridge:
             details, self._matched_resource, self._verified_release = self.detail_cache[cache_key]
             return details
         enriched = dict(metadata)
+        sources = {}
         try:
-            saved = self.independent_catalog.lookup(metadata)
+            saved = self.independent_catalog.lookup(metadata, sources=sources)
             enriched = persistent_metadata.merge_missing(enriched, saved)
         except (OSError, ValueError, sqlite3.Error):
             LOG.warning('Independent metadata temporarily unavailable')
@@ -788,11 +795,24 @@ class Bridge:
                 enriched.update(self.music_catalog.encountered_album(enriched))
                 enriched = persistent_metadata.merge_missing(enriched, self.music_catalog.encountered_track(metadata))
                 try:
-                    enriched = self.fill_qobuz_gaps(metadata, enriched)
+                    enriched = self.fill_qobuz_gaps(metadata, enriched, sources=sources)
                 except (OSError, sqlite3.Error, ValueError):
                     LOG.warning('Qobuz fallback unavailable')
+            if not ordered:
+                work_timing = persistent_metadata.cached_composition(metadata, enriched, sources)
+                if work_timing and not enriched.get('movement') and timing.number({'title': enriched.get('title', '')}):
+                    enriched.setdefault('movementName', enriched['title'])
         elif metadata.get('resource') and self.config.get('library_root'):
-            saved_local = self.music_catalog.local(local_resource or metadata['resource'], self.config['library_root'], self.config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/'))
+            prefix = self.config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/')
+            saved_local = self.music_catalog.local(local_resource or metadata['resource'], self.config['library_root'], prefix)
+            if not saved_local and not local_resource and local_status is None:
+                uri = urlparse(metadata['resource'])
+                if (uri.scheme in ('http', 'https') and not uri.username and not uri.password
+                        and uri.hostname in self.config.get('local_art_hosts', ())
+                        and uri.path.startswith(prefix)
+                        and not auto_catalog.artwork_edition(metadata.get('albumArtURI'))
+                        and not (metadata.get('object_id') or '').startswith('qobuz/')):
+                    saved_local = self.music_catalog.local_sibling(metadata, self.config['library_root'], prefix)
             if saved_local:
                 fields, work_timing = saved_local
                 enriched.update(fields)
@@ -803,7 +823,6 @@ class Bridge:
                 except Exception as error:
                     LOG.warning('File metadata unavailable: %s', type(error).__name__)
                 if managed_local:
-                    prefix = self.config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/')
                     if urlparse(metadata['resource']).path.startswith(prefix):
                         local_status = 'local_unavailable'
                 else:

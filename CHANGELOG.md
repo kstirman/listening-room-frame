@@ -2,6 +2,10 @@
 
 ## 2026-12-13
 
+- Preserve Qobuz source order across restarts. Use complete, ordered metadata for movement timing when a saved edition is absent and accept exact work-prefixed JPLAY titles.
+
+- Recover local credits and work timing for unique, verified matches in the same folder when a controller changes the filename. Invalidate cached captions when a local resource changes.
+
 - Support app-local Unicode fonts on minimal systems. Normalize display accents and select a Japanese face for mixed Japanese lines. Reuse font sizes within each rendering thread.
 
 - Optionally skip repeated artist database lookups when the same credits did not qualify. Eligibility is checked again before generation.

@@ -426,6 +426,20 @@ The legacy `catalog-cache.sqlite3` is copied idempotently and preserved for roll
 Old cache entries without a known edition ID remain usable by exact metadata;
 sharing by an explicit edition ID requires that ID to have been learned.
 
+If a trusted local server sends a missing filename under the configured library
+prefix, Frame can recover display details from a unique indexed track in that
+same folder. The title, album, complete artist credit in order and duration
+(within one second) must agree. The file must still match its saved size and
+timestamp. Existing files, retired paths and ambiguous copies do not get this
+substitution. This lookup cannot authorize image generation or change playback.
+
+For a Qobuz track without a saved edition, Frame can also recover work timing
+from an existing single-disc JPLAY import with consecutive track numbers or
+a complete Qobuz response with saved source order. It checks the provider IDs,
+album, work, composer, title and duration. Older unordered responses and
+multi-disc imports without verified order still provide individual facts.
+The bridge does not need a running desktop app to read its saved catalog.
+
 Seed local metadata before installation with the existing artwork Python environment:
 
 ```sh

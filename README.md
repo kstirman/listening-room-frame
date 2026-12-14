@@ -140,6 +140,25 @@ Edit `config.json` for UPnP:
 - `library_resource_prefix`: matching MinimServer resource URL path prefix. The example defaults to `/minimserver/*/AudirvanaLibrary/`.
 - Timing/history settings: seconds and number of distinct albums. Keep `history_limit` at 28 for the intended layout.
 
+### Reducing repeated image work
+
+Two optional settings in the bridge configuration work independently. Both default
+to `false`. Restart the bridge after changing either setting.
+
+- `"cache_album_background": true` retains one prepared 4K background and sleeve
+  in RAM, about 32 MiB plus temporary working space. The bridge checks the encoded
+  images on each render and draws fresh track information and timing. Changing the
+  album, display, geometry or source bytes invalidates the prepared image. Inputs
+  over 8 MiB each bypass the cache. This helps subsequent tracks on an album with
+  a landscape. It does not shorten the first image request.
+- `"memory_uploads": true` sends the final card, collage or idle photo as JPEG bytes
+  directly to the TV. The setup console still writes its previews. Original covers,
+  saved landscapes, usage receipts and selection recovery state stay on disk.
+  Set this option back to `false` for workflows that consume the standalone bridge's
+  transient JPEG files. Existing files may be stale while memory uploads are active.
+
+Neither setting changes image generation eligibility or the polling interval.
+
 ### Background CPU priority on Linux
 
 Set `"background_nice": 10` in the private configuration and restart the bridge to give

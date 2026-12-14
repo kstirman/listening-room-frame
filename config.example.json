@@ -9,6 +9,8 @@
   ],
   "poll_seconds": 2,
   "background_nice": 0,
+  "cache_album_background": false,
+  "memory_uploads": false,
   "idle_seconds": 120,
   "collage_interval_seconds": 120,
   "collage_duration_seconds": 15,

@@ -16,6 +16,10 @@ def atomic(path, data):
 
 
 class PreviewBridge(Bridge):
+    def _output(self, name):
+        # The setup console republishes these files after a confirmed TV selection.
+        return self.root / name
+
     def publish(self, image, confirmed=False, kind='album'):
         image = Path(image)
         content = image.read_bytes()

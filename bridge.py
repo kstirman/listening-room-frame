@@ -96,6 +96,21 @@ class ArtworkUnavailable(Exception):
     """No verified artwork is available for the current album."""
 
 
+class _JpegBuffer(io.BytesIO):
+    # Pillow infers the encoder from the same extension as a file output.
+    name = 'frame.jpg'
+
+
+def upload_art(tv, image):
+    if isinstance(image, _JpegBuffer):
+        with image:
+            data = image.getvalue()
+        if not data:
+            raise ArtworkUnavailable('No artwork was rendered')
+        return tv.upload(data, file_type='jpg', matte='none')
+    return tv.upload(str(image), matte='none')
+
+
 def display_profile(config, root):
     """Select one display without changing the shared catalog or contacting other TVs."""
     def sized(settings):
@@ -125,6 +140,8 @@ def display_profile(config, root):
 
 
 class Bridge:
+    _prepared = None
+
     def __init__(self, config, root):
         config, display = display_profile(config, Path(root))
         self.config = config
@@ -163,6 +180,8 @@ class Bridge:
         except Exception as error:
             LOG.warning('Music catalog import deferred: %s', type(error).__name__)
         self.backgrounds = None
+        if config.get('cache_album_background') is True:
+            self._prepared = album_backgrounds.PreparedBackground()
         self.listening = None
         self.artist_schedule = None
         if config.get('album_backgrounds_enabled') is True:
@@ -889,8 +908,24 @@ class Bridge:
             self.detail_cache[cache_key] = details, self._matched_resource, self._verified_release
         return details
 
+    def _output(self, name):
+        if self.config.get('memory_uploads') is True:
+            return _JpegBuffer()
+        return self.root / name
+
+    def _drop_background(self):
+        if self._prepared is not None:
+            self._prepared.clear()
+
+    def _cover_entry(self, album):
+        entry = next((e for e in self.state['history'] if e['key'] == album), None)
+        if entry is None and getattr(self, '_evidence_transient', {}).get('key') == album:
+            return self._evidence_transient
+        return entry
+
     def card(self, metadata, details):
         if metadata.get('source') == 'spotify':
+            self._drop_background()
             cover = self.root / 'spotify-cover.jpg'
             # One current cover only; Spotify content does not enter the history
             # collage, record rack or permanent cross-provider metadata catalog.
@@ -900,23 +935,19 @@ class Bridge:
                 with normalized_cover(io.BytesIO(content)) as source:
                     source.save(cover, quality=95)
                 self._spotify_cover_identity = identity
-            output = self.root / 'current-cover.jpg'
+            output = self._output('current-cover.jpg')
             layouts.spotify(cover, metadata, output)
             return output, metadata.get('album', '')
         album = self.album_key(metadata)
-        entry = next((e for e in self.state['history'] if e['key'] == album), None)
-        if entry is None and getattr(self, '_evidence_transient', {}).get('key') == album:
-            entry = self._evidence_transient
+        entry = self._cover_entry(album)
         refreshed_art = (entry is not None and self.config.get('library_root')
                          and urlparse(metadata.get('resource', '')).path.startswith('/audirvana/')
                          and entry.get('artwork_url') != self.local_art_url(metadata))
         if album != self.state.get('album') or entry is None or refreshed_art:
-            image, title = self.cover(metadata)
-            entry = next((e for e in self.state['history'] if e['key'] == album), None)
-            if entry is None and getattr(self, '_evidence_transient', {}).get('key') == album:
-                entry = self._evidence_transient
+            image, title = self.cover(metadata, for_card=True)
+            entry = self._cover_entry(album)
         else:
-            image, title = self.root / 'current-cover.jpg', entry['title']
+            image, title = self._output('current-cover.jpg'), entry['title']
         background = getattr(self, '_playing_background', None)
         if background and entry:
             try:
@@ -924,10 +955,14 @@ class Bridge:
                 title = info.get('display_album') or title
                 album_backgrounds.render(background, self.root / entry['cover'], title,
                                          info.get('display_artist') or entry.get('artist', ''),
-                                         info, image, layouts)
+                                         info, image, layouts, cache=self._prepared,
+                                         identity=(self.config.get('active_tv'), self.state_file,
+                                                   self.config.get('tv_size_inches'), album))
                 return image, title
             except (OSError, ValueError, TypeError, KeyError) as error:
                 LOG.warning('Album background render deferred: %s', type(error).__name__)
+                image = self._output('current-cover.jpg')
+        self._drop_background()
         if metadata.get('source') in ('roon', 'sonos') and entry:
             layouts.roon(self.root / entry['cover'], metadata[metadata['source'] + '_lines'], image, duration_seconds=(details or {}).get('duration_seconds'))
         elif details and details.get('work') and entry:
@@ -980,7 +1015,16 @@ class Bridge:
             return overrides.get(self.album_key(metadata), metadata.get('albumArtURI', ''))
         return metadata.get('albumArtURI', '')
 
-    def cover(self, metadata):
+    def cover(self, metadata, *, for_card=False):
+        def finish(path, title, artist):
+            # card() applies the final layout once the source is in history or
+            # transient evidence. Standalone cover() still returns a rendered file.
+            output = self._output('current-cover.jpg') if for_card else self.root / 'current-cover.jpg'
+            if for_card and self._cover_entry(self.album_key(metadata)) is not None:
+                return output, title
+            layouts.current(path, title, artist, output)
+            return output, title
+
         album_id = metadata.get('album_id')
         inferred_cover = False
         trusted_art_hosts = ()
@@ -995,10 +1039,8 @@ class Bridge:
                 entry = next((e for e in self.state['history'] if e['key'] == self.album_key(metadata)
                               and (self.root / e['cover']).is_file()), None)
                 if entry:
-                    output = self.root / 'current-cover.jpg'
-                    layouts.current(self.root / entry['cover'], entry['title'], entry.get('artist', ''), output)
                     self.state['artist'] = entry.get('artist', '')
-                    return output, entry['title']
+                    return finish(self.root / entry['cover'], entry['title'], self.state['artist'])
             reviewed = self.reviewed_edition_album(metadata)
             title = reviewed.get('album') or title
             artist = reviewed.get('albumArtist') or reviewed.get('artist') or artist
@@ -1025,10 +1067,8 @@ class Bridge:
                               if e['key'] == self.album_key(metadata)
                               and (self.root / e['cover']).is_file()), None)
                 if entry:
-                    output = self.root / 'current-cover.jpg'
-                    layouts.current(self.root / entry['cover'], entry['title'], entry.get('artist', ''), output)
                     self.state['artist'] = entry.get('artist', '')
-                    return output, entry['title']
+                    return finish(self.root / entry['cover'], entry['title'], self.state['artist'])
                 # Qobuz's observed CDN layout encodes the exact edition ID.
                 # This is a candidate image only, never evidence for captions
                 # or track identity. Validate its response before saving it.
@@ -1104,9 +1144,7 @@ class Bridge:
                     'title': title, 'artist': artist, 'artwork_url': None}
                 self.state['evidence_status'] = 'unavailable_cache_budget_reached'
                 self.save()
-                output = self.root / 'current-cover.jpg'
-                layouts.current(transient, title, artist, output)
-                return output, title
+                return finish(transient, title, artist)
             self.state['evidence_status'] = 'preserved' if durable else 'pending'
         cover.save(self.root / filename, quality=95)
         history = [entry for entry in self.state['history'] if entry['key'] != key]
@@ -1119,9 +1157,7 @@ class Bridge:
         self.state['artist'] = artist
         self.save()
         self.evidence_evict(removed)
-        output = self.root / 'current-cover.jpg'
-        layouts.current(self.root / filename, title, artist, output)
-        return output, title
+        return finish(self.root / filename, title, artist)
 
     def owned_ids(self):
         return {self.state.get(name) for name in ('owned', 'album_image', 'collage_image', 'photo_image')} - {None}
@@ -1164,9 +1200,9 @@ class Bridge:
         if inches is not None:
             revision = f'grid-v1:{inches}:' + revision
         if self.state.get('collage_revision') != revision or not self.state.get('collage_image'):
-            output = self.root / 'collage.jpg'
+            output = self._output('collage.jpg')
             layouts.collage(history, self.root, output, inches=inches)
-            content = tv.upload(str(output), matte='none')
+            content = upload_art(tv, output)
             old = self.state.get('collage_image')
             if old:
                 self.state.setdefault('garbage', []).append(old)
@@ -1197,6 +1233,7 @@ class Bridge:
         self.save()
 
     def restore(self):
+        self._drop_background()
         self.phase = 'restore'
         owned = self.owned_ids()
         if self.state.get('pending'):
@@ -1278,15 +1315,17 @@ class Bridge:
             if not self.state.get('owned'):
                 self.state['original'] = current
                 self.save()
-            output = self.root / 'idle-photo.jpg'
+            self._drop_background()
             # A broken cache entry cannot trap the rotation or overwrite TV art.
             if presentation:
+                output = self._output('idle-photo.jpg')
                 photos = presentation['photos']
                 group = list(range(len(photos)));index = 0
                 layouts.photo_montage(photos, presentation['recipe'], output, presentation['layout'])
             else:
                 excluded = set()
                 for _ in range(min(len(photos), 5)):
+                    output = self._output('idle-photo.jpg')
                     index = idle_photos.choose(photos, self.state, excluded)
                     excluded.add(index)
                     try:
@@ -1304,7 +1343,7 @@ class Bridge:
             if themes and len(themes.eligible([photos[i] for i in group], themes.data()[2])) != len(group):
                 return
             self.phase = 'photo-upload'
-            content = tv.upload(str(output), matte='none')
+            content = upload_art(tv, output)
             old = self.state.get('photo_image')
             self.state.setdefault('garbage', []).append(content)
             self.save()
@@ -1391,6 +1430,7 @@ class Bridge:
             except (OSError, ValueError, sqlite3.Error) as error:
                 LOG.warning('Listening observation deferred: %s', type(error).__name__)
         if status != 'PLAYING':
+            self._drop_background()
             self.blocked_album = None
             if self.stopped_at is None:
                 self.stopped_at = time.monotonic()
@@ -1413,6 +1453,8 @@ class Bridge:
         if self.state.pop('idle_photo_blocked', None):
             self.save()
         album = self.album_key(metadata)
+        if album != self.state.get('album'):
+            self._drop_background()
         if not album:
             self.restore()
             return
@@ -1509,7 +1551,7 @@ class Bridge:
                 self.restore()
                 return
             self.phase = 'tv-upload'
-            content = tv.upload(str(image), matte='none')
+            content = upload_art(tv, image)
             old_album = self.state.get('album_image') or owned
             in_collage = self.state.get('view') == 'collage'
             self.state.setdefault('garbage', []).append(content)

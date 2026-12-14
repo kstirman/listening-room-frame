@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- Render album changes once, with optional reuse of one prepared landscape and direct JPEG uploads from memory. Keep setup previews and TV recovery state on disk.
+
 - Added optional Linux `background_nice` for dedicated workers. Display scheduling stays unchanged. Disabled by default.
 
 - Added optional read-only background recovery, verified favorite snapshots and usage receipts. Recheck prior attempts and eligibility before requesting images. Allow large encoded image replies within the existing response limit.

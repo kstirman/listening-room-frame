@@ -24,6 +24,9 @@ LOG = logging.getLogger(__name__)
 API = "https://api.openai.com/v1/images/"
 MAX_RESPONSE = 24_000_000
 SIZE = (1536, 1024)
+CARD_SIZE = (3840, 2160)
+SLEEVE_SIZE = (1480, 1600)
+MAX_CACHE_INPUT = 8 * 1024 * 1024
 
 
 def build_prompt(title, artist, portrait=False, context=None):
@@ -251,15 +254,78 @@ class Backgrounds:
                 self.pending = None
 
 
-def render(path, cover, title, artist, details, output, layouts):
+def _prepare(path, cover):
     with Image.open(path) as image:
-        canvas = ImageOps.fit(image.convert('RGB'), (3840,2160), method=Image.Resampling.LANCZOS)
-    ramp = Image.new('L',(1,2160))
-    ramp.putdata([int(192*min(1,max(0,(y-540)/850))) for y in range(2160)])
-    canvas.paste((11,22,20),(0,0,3840,2160),ramp.resize(canvas.size))
+        canvas = ImageOps.fit(image.convert('RGB'), CARD_SIZE, method=Image.Resampling.LANCZOS)
+    ramp = Image.new('L',(1,CARD_SIZE[1]))
+    ramp.putdata([int(192*min(1,max(0,(y-540)/850))) for y in range(CARD_SIZE[1])])
+    canvas.paste((11,22,20),(0,0,*CARD_SIZE),ramp.resize(canvas.size))
     with normalized_cover(cover) as src:
-        art = ImageOps.contain(src,(1480,1600),Image.Resampling.LANCZOS)
-    canvas.paste(art,(136+(1480-art.width)//2,(2160-art.height)//2))
+        art = ImageOps.contain(src,SLEEVE_SIZE,Image.Resampling.LANCZOS)
+    canvas.paste(art,(136+(SLEEVE_SIZE[0]-art.width)//2,(CARD_SIZE[1]-art.height)//2))
+    return canvas
+
+
+def _snapshot(path):
+    """Hash and decode the same bytes, including orientation metadata."""
+    if not isinstance(path, (str, os.PathLike)):
+        return None
+    with open(path, 'rb') as source:
+        size = os.fstat(source.fileno()).st_size
+        if size > MAX_CACHE_INPUT:
+            return None
+        data = source.read(size + 1)
+    return data if len(data) == size else None
+
+
+class PreparedBackground:
+    """One text-free surface owned by the foreground display loop."""
+    def __init__(self):
+        self._surface = self._key = None
+
+    def clear(self):
+        if self._surface is not None:
+            self._surface.close()
+        self._surface = self._key = None
+
+    def canvas(self, path, cover, identity):
+        background, sleeve = _snapshot(path), _snapshot(cover)
+        if background is None or sleeve is None:
+            self.clear()
+            return _prepare(path, cover)
+        key = (identity, CARD_SIZE, SLEEVE_SIZE, path, cover,
+               hashlib.sha256(background).digest(), hashlib.sha256(sleeve).digest())
+        if self._key != key:
+            self.clear()
+            self._surface = _prepare(io.BytesIO(background), io.BytesIO(sleeve))
+            self._key = key
+        try:
+            return self._surface.copy()
+        except MemoryError:
+            # Give the original to this render and retain nothing.
+            canvas = self._surface
+            self._surface = self._key = None
+            return canvas
+
+
+def render(path, cover, title, artist, details, output, layouts, *, cache=None, identity=None):
+    try:
+        canvas = None
+        if cache is not None:
+            try:
+                canvas = cache.canvas(path, cover, identity)
+            except MemoryError:
+                cache.clear()
+        if canvas is None:
+            canvas = _prepare(path, cover)
+        _overlay(canvas, title, artist, details, output, layouts)
+    except Exception:
+        if cache is not None:
+            cache.clear()
+        raise
+
+
+def _overlay(canvas, title, artist, details, output, layouts):
     col = layouts.Column(canvas,y=890,bottom=1790)
     col.x,col.width=1750,1950
     work = details.get('work') or title

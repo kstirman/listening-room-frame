@@ -1,4 +1,19 @@
-"""Bound provider-controlled text before it reaches display layout work."""
+"""Bound display text and compare typography without rewriting saved spellings."""
+import re
+import unicodedata
+
+
+_PUNCTUATION = str.maketrans({**dict.fromkeys("‘’", "'"), **dict.fromkeys('“”', '"'),
+                              **dict.fromkeys("‐‑‒–—", "-")})
+
+
+def comparison_key(value):
+    """Typography only. Use with independent recording evidence, never for display."""
+    if not isinstance(value, str):
+        return ''
+    text = unicodedata.normalize('NFKC', value).casefold().translate(_PUNCTUATION)
+    text = ' '.join(text.split())
+    return re.sub(r' *([:;,]) *', r'\1', text)
 
 ELLIPSIS = '…'
 MAX_TEXT_CODEPOINTS = 512

@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from urllib.parse import quote
 from pathlib import Path
 from unittest.mock import patch
 
@@ -92,3 +93,36 @@ class LocalDisplayRecovery(unittest.TestCase):
         path = self.add('transport.wav', 1, 'Other', 121)
         path.unlink()
         self.assertIsNone(self.store.local_sibling(self.meta, self.root, '/music/'))
+
+    def test_known_filename_allows_typography_and_work_heading_variants(self):
+        path = self.add('E\u0301tude.flac', 3, 'L’été : Un rêve', 131)
+        with self.store.connect() as db:
+            db.execute("UPDATE local_tracks SET payload=json_set(payload, '$.fields.album', ?, "
+                       "'$.fields.artist', ?) WHERE path=?",
+                       ('Concert — Volume 2', 'Renée;Ensemble', str(path)))
+        resource = 'http://server.test/music/Set*20A/' + quote('Étude.flac.extra.wav')
+        meta = dict(self.meta, title="An Opera: L'e\u0301té: Un rêve", album='Concert - Volume 2',
+                    artist='RENÉE, Ensemble', duration_seconds=130, resource=resource)
+        details = self.app.details(meta)
+        self.assertEqual(details['movement'], 'L’été : Un rêve')
+        self.assertEqual(details['display_album'], 'Concert — Volume 2')
+        self.assertIsNone(self.app._matched_resource)
+        for change in [dict(title="L'ete:Un rêve"), dict(title='Other: L’été : Un rêve'),
+                       dict(artist='Renee, Ensemble'), dict(artist='Renée'), dict(work='Other opera'),
+                       dict(album='Concert - Volume 3'), dict(duration_seconds=129),
+                       dict(resource='http://server.test/music/Set*20A/unknown.wav')]:
+            with self.subTest(change):
+                self.assertIsNone(self.store.local_sibling(dict(meta, **change), self.root, '/music/'))
+
+    def test_decorated_path_disambiguates_but_cannot_override_conflicting_track(self):
+        self.add('duplicate.flac', 3, 'Opening', 121)
+        def lookup(filename, **changes):
+            meta = dict(self.meta, resource='http://server.test/music/Set*20A/' + filename, **changes)
+            return self.store.local_sibling(meta, self.root, '/music/')
+        self.assertEqual(lookup('first.flac.extra.flac')[0]['disc'], 1)
+        self.assertIsNone(lookup('first.flac.extra.flac', title='Curtain', duration_seconds=230))
+        self.assertIsNone(lookup('unknown.wav'))
+        self.add('first.flac.extra.flac', 4, 'Opening', 121)
+        self.assertIsNone(lookup('first.flac.extra.flac.extra.wav'))
+        self.first.write_bytes(b'replaced')
+        self.assertIsNone(lookup('first.flac.extra.wav'))

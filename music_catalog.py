@@ -18,6 +18,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from urllib.parse import quote, unquote, urlparse
 import local_composition
 import local_match
@@ -27,6 +28,7 @@ import dates
 import library_authority
 import catalog_repairs
 import background_priority
+from playback_text import comparison_key
 
 LOG = logging.getLogger(__name__)
 SCHEMA = '''
@@ -52,6 +54,43 @@ CREATE TABLE IF NOT EXISTS encountered_tracks(identity TEXT PRIMARY KEY,
 
 def key(value):
     return local_match.key(value)
+
+
+def original_names(filename):
+    """Try only complete audio filenames, including composed/decomposed accents."""
+    names = {filename}
+    for match in re.finditer(r'\.(?:flac|wav|aiff?|m4a|mp3|dsf|ape|ogg|opus|wv)', filename, re.I):
+        names.add(filename[:match.end()])
+        if len(names) > 5:
+            return set()
+    return {unicodedata.normalize(form, name) for name in names for form in ('NFC', 'NFD')} | names
+
+
+def same_local_credit(metadata, fields, *, exact_alias=False):
+    """Only a specific indexed filename allows these display variants."""
+    title = comparison_key(metadata.get('title'))
+    work = comparison_key(fields.get('work'))
+    movement = comparison_key(fields.get('movementName'))
+    titles = {comparison_key(fields.get('title'))}
+    if work and movement:
+        titles.update((movement, work + ':' + movement))
+    if work and metadata.get('work') and comparison_key(metadata['work']) != work:
+        return False
+    expected, actual = timing.number(fields), timing.number(metadata)
+    if expected and actual and expected != actual:
+        return False
+    if exact_alias:
+        return True
+
+    def credit(value):
+        return comparison_key(value).replace(';', ',')
+
+    artist = credit(metadata.get('artist'))
+    duration = timing.seconds(fields.get('duration_seconds'))
+    supplied = timing.seconds(metadata.get('duration_seconds'))
+    return (title in titles and comparison_key(metadata.get('album')) == comparison_key(fields.get('album'))
+            and artist in (credit(fields.get('artist')), credit(fields.get('albumArtist')))
+            and duration and supplied and abs(duration - supplied) <= 1)
 
 
 def edition_id(rows):
@@ -554,7 +593,8 @@ class Store:
                 and uri.path.startswith(prefix)):
             return None
         relative = unquote(re.sub(r'\*([0-9a-fA-F]{2})', r'%\1', uri.path[len(prefix):]))
-        if (not relative or '\\' in relative or '\ufffd' in relative or
+        if (not relative or any(unicodedata.category(c) == 'Cc' for c in relative)
+                or '\\' in relative or '\ufffd' in relative or
                 any(part in ('', '.', '..') for part in relative.split('/'))):
             return None
         root = Path(root).resolve()
@@ -565,24 +605,37 @@ class Store:
         with self.connect() as db:
             if db.execute('SELECT 1 FROM local_tracks WHERE path=?', (str(missing),)).fetchone():
                 return None
+            # A transport suffix can hide an otherwise exact filename. Resolve
+            # indexed paths before aliases so a disagreement cannot pick a neighbor.
+            names = original_names(missing.name)
+            if not names:
+                return None
+            known = {missing.with_name(n) for n in names if n != missing.name and db.execute(
+                'SELECT 1 FROM local_tracks WHERE path=? AND root=?',
+                (str(missing.with_name(n)), str(root))).fetchone()}
+            if len(known) > 1:
+                return None
             aliases = db.execute(
                 'SELECT path,artist FROM aliases WHERE title=? AND album=? '
                 'AND duration BETWEEN ? AND ? LIMIT 65',
                 (title, album, duration-1, duration+1)).fetchall()
         if len(aliases) > 64:
             return None
-        # Some controllers render an entire semicolon-separated credit with
-        # commas. Preserve every name in order, including commas inside a name.
-        matches = {Path(path) for path, credit in aliases
-                   if Path(path).parent == missing.parent and
-                   artist in (credit, re.sub(r'\s*;\s*', ', ', credit))}
+        # Preserve every name in order, including commas inside a name.
+        exact = {Path(path) for path, credit in aliases
+                 if Path(path).parent == missing.parent and
+                 artist in (credit, re.sub(r'\s*;\s*', ', ', credit))}
+        matches = known or exact
         if len(matches) != 1:
             return None
-        candidate = matches.pop()
+        candidate = next(iter(matches))
         if candidate.resolve() != candidate:
             return None
         resource = 'http://local.invalid' + prefix + quote(candidate.relative_to(root).as_posix())
-        return self.local(resource, root, prefix)
+        result = self.local(resource, root, prefix)
+        if result and not same_local_credit(metadata, result[0], exact_alias=candidate in exact):
+            return None
+        return result
 
     @available((None, 'local_unavailable'))
     def match_local(self, metadata, root, prefix):

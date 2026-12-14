@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- Recognize original filenames behind transport suffixes and tolerate typography differences when a specific file or provider track anchors the match. Reject conflicting recordings.
+
 - Preserve Qobuz source order across restarts. Use complete, ordered metadata for movement timing when a saved edition is absent and accept exact work-prefixed JPLAY titles.
 
 - Recover local credits and work timing for unique, verified matches in the same folder when a controller changes the filename. Invalidate cached captions when a local resource changes.

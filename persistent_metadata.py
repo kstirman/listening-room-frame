@@ -21,6 +21,7 @@ import gzip
 import requests
 import background_priority
 import timing
+from playback_text import comparison_key
 from network_limits import fetch
 
 LOG = logging.getLogger(__name__)
@@ -45,8 +46,8 @@ def canonical(value):
 def track_title_matches(title, row):
     """A controller may include the exact work heading before the track title."""
     work, name = row.get('work'), row.get('title')
-    return bool(name and (canonical(title) == canonical(name) or
-                          (work and canonical(title) == canonical(f'{work}: {name}'))))
+    return bool(name and (comparison_key(title) == comparison_key(name) or
+                          (work and comparison_key(title) == comparison_key(f'{work}: {name}'))))
 
 
 def ordered_tracks(source, record, aid):
@@ -95,10 +96,10 @@ def cached_composition(metadata, fields, sources):
         album = record if source == 'jplay' else record['album']
         if (not row or not track_title_matches(metadata['title'], row)
                 or timing.seconds(row['duration_seconds']) != duration
-                or not album.get('album') or canonical(fields.get('album')) != canonical(album['album'])
+                or not album.get('album') or comparison_key(fields.get('album')) != comparison_key(album['album'])
                 or (metadata.get('version') and canonical(metadata['version']) != canonical(row.get('version')))
                 or (number and number != timing.number(row))
-                or any(not row.get(k) or canonical(fields.get(k)) != canonical(row[k])
+                or any(not row.get(k) or comparison_key(fields.get(k)) != comparison_key(row[k])
                        for k in ('work', 'composer'))):
             return None
         candidate = timing.composition(rows, match[1])

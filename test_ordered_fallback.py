@@ -46,6 +46,16 @@ class OrderedFallbackTests(unittest.TestCase):
         self.assertEqual(card['work'], 'Reviewed work')
         self.assertNotIn('composition', card)
 
+    def test_provider_typography_variants_keep_ids_numbers_and_accents(self):
+        self.album['tracks']['2']['title'] = 'II. L’été'
+        self.album['album'] = 'Example — Cycle'
+        self.cache.write([('jplay', 'example123', self.album)])
+        meta = dict(self.meta, title="Cycle : II. L'e\u0301té", album='Example - Cycle')
+        self.assertEqual(self.app.details(meta)['composition']['index'], 1)
+        for change in [dict(title='Cycle : III. L’été'), dict(title="Cycle: II. L'ete"),
+                       dict(duration_seconds=179), dict(object_id='qobuz/track/9')]:
+            self.assertNotIn('composition', self.app.details(dict(meta, **change)))
+
     def test_no_inference_from_disc_resets_partial_sets_or_mismatched_identity(self):
         fields = dict(self.meta, composer='Composer', work='Cycle')
         for changes in ({'volumes': 2}, {'volumes': None}, {'expected_tracks': 3},

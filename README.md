@@ -433,6 +433,14 @@ same folder. The title, album, complete artist credit in order and duration
 timestamp. Existing files, retired paths and ambiguous copies do not get this
 substitution. This lookup cannot authorize image generation or change playback.
 
+Some servers append a suffix after the complete audio filename. Frame checks
+that original name in the same folder first. A unique catalog path or an exact
+provider track ID allows typographic differences in quotes, dashes and spacing,
+including composed and decomposed accents. Local movement titles may include
+their recorded work heading. The comparison preserves accents, movement numbers
+and versions. The original catalog spelling remains available for display.
+Conflicting filename evidence blocks substitution from another file.
+
 For a Qobuz track without a saved edition, Frame can also recover work timing
 from an existing single-disc JPLAY import with consecutive track numbers or
 a complete Qobuz response with saved source order. It checks the provider IDs,

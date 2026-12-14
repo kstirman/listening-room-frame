@@ -33,15 +33,19 @@ class BackgroundTests(TestCase):
 
     def test_generation_is_deduplicated_and_has_no_redirect_or_live_network(self):
         with TemporaryDirectory() as root:
-            b = a.Backgrounds(root, {})
+            b = a.Backgrounds(root, dict(album_background_generation_enabled=True,
+                                        album_background_generation_editions=['qobuz:example']))
             p = b.path_for('qobuz:example')
-            im = Image.new('RGB', a.SIZE)
+            im = Image.effect_noise(a.SIZE, 75)
             data = io.BytesIO()
             im.save(data, 'PNG')
-            body = {'data': [{'b64_json': base64.b64encode(data.getvalue()).decode()}]}
+            body = {'data': [{'b64_json': base64.b64encode(data.getvalue()).decode()}],
+                    'usage': {'total_tokens': 42, 'text': 'private'}}
+            self.assertGreater(len(body['data'][0]['b64_json']), 1_000_000)
             with mock.patch.object(a, 'fetch', return_value=mock.Mock(content=json.dumps(body).encode())) as fetch:
-                b.generate(p, 'Example', 'Artist', 'synthetic')
-                b.generate(p, 'Example', 'Artist', 'synthetic')
+                b.generate(p, 'Example', 'Artist', 'synthetic', ('qobuz:example',))
+                b.generate(p, 'Example', 'Artist', 'synthetic', ('qobuz:example',))
+                self.assertEqual(json.loads(p.with_suffix('.usage.json').read_text()), {'total_tokens': 42})
                 self.assertTrue(p.with_suffix('.attempt').is_file())
                 self.assertEqual(fetch.call_count, 1)
                 self.assertEqual(fetch.call_args.args[1], a.API + 'generations')

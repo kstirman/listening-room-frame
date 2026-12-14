@@ -667,22 +667,58 @@ Saved music metadata is permanent. See [JPLAY imports and independent metadata](
 
 Set `album_backgrounds_enabled` to `true` to use cached backgrounds under
 `album-backgrounds/` inside the bridge's private state directory. An image is
-named with the SHA-256 of its exact edition key, plus `.jpg`; this is the same
-edition key the bridge uses for its cover history (`local:…` or `qobuz:…`).
+named with the SHA-256 of its exact edition key, plus `.jpg`. Direct releases
+use `local:…` or `qobuz:…`. A proxy can reuse a cached background through
+a uniquely matched local track or a recognized Qobuz image identifier.
+The proxy URL and album name alone cannot identify an edition.
 The background is composed around the cover on the left and text on the lower
 right, with the focus in the upper right. Replacing a cached image triggers a
 re-render without deleting its album history.
 
-Paid generation is separately off by default. To opt in, set
-`album_background_generation_enabled` to `true`, list specific edition keys
-in `album_background_generation_editions`, and supply `OPENAI_API_KEY` to the
-service without committing it. The explicit list is the only approval source
-unless you also opt into the artist rule below. A single worker sends the
-approved title and artist to the image API.
+Paid generation is separately off by default. To opt in, enable backgrounds,
+set `album_background_generation_enabled` to `true` and choose eligible
+editions via `album_background_generation_editions`, the optional favorite
+inputs or the artist rule below. A verified playback identity is required.
+The worker sends the approved album title, artist and available genre,
+composition year and recording year to the image API. A newly eligible album
+can incur a charge during playback even when the TV is offline.
+Supply `OPENAI_API_KEY` to the service privately or set
+`album_background_use_key_file` to `true` to use only the service account's
+`~/.config/frame-images/openai-api-key` (regular file, mode 0600).
+Keep credentials outside the checkout. The key file is read on demand.
 An optional, user-supplied portrait at `album-backgrounds/portraits/<same-hash>.jpg`
 is sent only for that edition. Use only artwork you have permission to use.
-An attempt marker prevents duplicate charges, including after an uncertain
-response. Removing that marker to retry is a manual choice.
+The worker claims a persistent attempt marker before sending a request.
+Numerical usage counters go to a private `.usage.json` receipt. Existing
+images, receipts or markers suppress retries, including after a timeout.
+Review the provider's usage before resolving an uncertain result.
+
+#### Optional recovery and favorites
+
+Keep any earlier collection mounted read-only. Set `album_background_archive`
+to the physical absolute path of its image directory. After verifying the
+backup and the presence of every expected JPEG, receipt and attempt, record
+the following filename digest in `album_background_archive_sha256`.
+
+```sh
+python -c 'from pathlib import Path; from album_backgrounds import archive_digest; print(archive_digest(Path("/private/legacy-backgrounds")))'
+```
+
+This detects inventory changes, not damaged file contents. If the archive
+is missing or its inventory differs, the bridge suppresses purchases and
+continues using its writable cache. Back up both directories. New landscapes
+go to the private state directory. Legacy portraits are never uploaded
+automatically.
+
+To authorize favorites, configure `album_background_qobuz_inbox` and
+`album_background_qobuz_account` for complete, checksummed album snapshots,
+or `album_background_local_favorites` for an exact track digest map. Use
+absolute paths with owner-controlled directories and files. These optional
+inputs are snapshots. Update them when favorites change. See
+[the synthetic fixtures](test_background_favorites.py) for both schemas.
+The worker rechecks eligibility and prior attempts at dispatch. A missing
+or invalid input grants no approval through that source. A favorite can
+still qualify independently through an explicit edition or artist rule.
 
 Set `playback_stats_enabled` to `true` to record position-confirmed UPnP
 listening events to `listening-stats.sqlite3` in the private state directory.

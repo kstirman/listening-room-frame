@@ -16,6 +16,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlparse
 import layouts
 import album_backgrounds
+import background_identity
 import artist_roster
 import listening_stats
 import timing
@@ -674,6 +675,7 @@ class Bridge:
                      (urlparse(metadata.get('resource', '')).path.startswith('/audirvana/') or
                       self.config.get('auto_catalog_other_upnp', False)))
         cache_key = (track, metadata.get('title', ''), timing.seconds(metadata.get('duration_seconds')), metadata.get('album', ''), metadata.get('artist', ''))
+        cache_key += (metadata.get('album_id'), auto_catalog.artwork_edition(metadata.get('albumArtURI')))
         if metadata.get('resource') and self.config.get('library_root') and not metadata.get('album_id'):
             cache_key += (int(time.monotonic() // 60),)
         cache_key += (self.music_catalog.cache_revision(),)
@@ -686,7 +688,8 @@ class Bridge:
         if automatic:
             cache_key += (int(time.monotonic() // 10), self.auto_catalog.revision)
         if cache_key in self.detail_cache:
-            return self.detail_cache[cache_key]
+            details, self._matched_resource, self._verified_release = self.detail_cache[cache_key]
+            return details
         enriched = dict(metadata)
         try:
             saved = self.independent_catalog.lookup(metadata)
@@ -698,6 +701,7 @@ class Bridge:
         catalog_unavailable = False
         local_status = None
         local_resource = None
+        verified_release = None
         managed_local = bool(self.config.get('library_root') and
                              self.music_catalog.adopted(self.config['library_root']))
         if not metadata.get('album_id') and self.config.get('library_root') and urlparse(metadata.get('resource', '')).path.startswith('/audirvana/'):
@@ -809,6 +813,9 @@ class Bridge:
             if match:
                 row, work_timing = match
                 enriched.update(row)
+                candidate = auto_catalog.artwork_edition(metadata.get('albumArtURI'))
+                if candidate and row.get('_edition_verified') == row.get('_catalog_album_id') == candidate:
+                    verified_release = 'qobuz:' + candidate
         elif automatic:
             catalog_status = 'matched'
         notes = {}
@@ -866,12 +873,15 @@ class Bridge:
             details = dict(details or {}, **captions)
         if len(self.detail_cache) >= 128:
             self.detail_cache.pop(next(iter(self.detail_cache)))
+        # Keep internally resolved paths out of serialized captions, history and API requests.
+        self._matched_resource = local_resource if local_status == 'local_matched' else None
+        self._verified_release = verified_release
         try:
             self.music_catalog.remember(metadata, details)
         except Exception as error:
             LOG.warning('Music catalog observation deferred: %s', type(error).__name__)
         if not catalog_unavailable and (not metadata.get('album_id') or reviewed_row):
-            self.detail_cache[cache_key] = details
+            self.detail_cache[cache_key] = details, self._matched_resource, self._verified_release
         return details
 
     def card(self, metadata, details):
@@ -1404,6 +1414,8 @@ class Bridge:
         if album == self.blocked_album:
             return
         self.phase = 'metadata-lookup'
+        self._matched_resource = None
+        self._verified_release = None
         details = self.details(metadata)
         info = details or {}
         withheld = info.get('_withheld', ())
@@ -1421,14 +1433,32 @@ class Bridge:
         display_key = album + ':' + json.dumps(details, sort_keys=True, ensure_ascii=False)
         self._playing_background = None
         backgrounds = getattr(self, 'backgrounds', None)
-        if (backgrounds is not None and album.startswith(('local:', 'qobuz:'))
+        if (backgrounds is not None
                 and metadata.get('source') not in ('roon', 'sonos', 'spotify')
                 and 'performer' not in withheld):
             try:
+                edition, alternatives, resource = background_identity.resolve(
+                    metadata, info, self.canonical_album_key, local_resource=self._matched_resource)
+                # A cover can restore a cached image but cannot authorize a purchase.
+                confirmed = identity
+                if backgrounds.paid and observer is None:
+                    confirmed = listening_stats.identity(metadata, self.config)
+                matched = (edition == self._verified_release or
+                           (self._matched_resource and resource == self._matched_resource
+                            and edition.startswith('local:')))
+                verified = bool(matched or (confirmed and (
+                    (confirmed[0] == 'qobuz' and edition == 'qobuz:' + confirmed[2])
+                    or (confirmed[0] == 'local' and edition.startswith('local:')))))
+                can_generate = (verified and not withheld and
+                                info.get('catalog_status') not in ('local_ambiguous', 'ambiguous', 'track_mismatch'))
+                if (matched and can_generate and observer is not None and backgrounds.use_roster):
+                    groups = listening_stats.dimensions(metadata, info, roster=True)
                 self._playing_background = backgrounds.lookup(
-                    album, info.get('display_album') or metadata.get('album'),
+                    edition, info.get('display_album') or metadata.get('album'),
                     info.get('display_artist') or metadata.get('albumArtist') or metadata.get('artist'),
-                    groups=groups)
+                    groups=groups, aliases=alternatives, resource=resource, allow_paid=can_generate,
+                    context={k: info.get(k) or metadata.get(k) for k in
+                             ('composition_year', 'recording_year', 'genre')})
                 if self._playing_background:
                     asset = self._playing_background
                     display_key += f':landscape-v2:{asset.stem}:{asset.stat().st_mtime_ns}'

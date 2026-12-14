@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- Added optional read-only background recovery, verified favorite snapshots and usage receipts. Recheck prior attempts and eligibility before requesting images. Allow large encoded image replies within the existing response limit.
+
 - Added an optional artist roster in private SQLite storage with in-app scheduling, permanent additions, explicit exclusions and a separate opt-in for background eligibility.
 
 - Moved the optional audio service, helpers, tests and naming patch to [DSPBridge](https://github.com/kstirman/dspbridge). Existing installations should migrate service paths before updating.

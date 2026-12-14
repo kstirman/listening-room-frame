@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import threading
 import time
 import unicodedata
@@ -106,12 +107,50 @@ def status(root):
                     last_success=_last(db))
 
 
-def matches(root, groups):
+class LastMiss:
+    """One foreground-only negative result. Never retain permission to spend."""
+    def __init__(self):
+        self.signature = None
+
+    @staticmethod
+    def snapshot(path, groups):
+        credits = []
+        for role in ROLES:
+            labels = groups.get(role, ())
+            if (not isinstance(labels, (list, tuple)) or len(labels) > 24
+                    or any(not isinstance(s, str) or len(s) > 200 for s in labels)):
+                return None
+            credits.append(tuple(labels))
+        try:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                return None
+            # A transaction or WAL may change visibility without changing the main file.
+            for suffix in ('-journal', '-wal', '-shm'):
+                try:
+                    os.lstat(str(path) + suffix)
+                except FileNotFoundError:
+                    continue
+                return None
+        except (OSError, ValueError):
+            return None
+        return (tuple(credits), info.st_dev, info.st_ino, info.st_size,
+                info.st_mtime_ns, info.st_ctime_ns)
+
+
+def matches(root, groups, *, miss=None):
     """Only typed credits can qualify. A missing or busy roster grants nothing."""
     if not isinstance(groups, dict):
         return False
     try:
-        with closing(_open(_path(root))) as db:
+        path = _path(root)
+        if miss is not None:
+            before = miss.snapshot(path, groups)
+            if before is not None and before == miss.signature:
+                return False
+            miss.signature = None
+        queried = False
+        with closing(_open(path)) as db:
             db.execute('PRAGMA busy_timeout=0')
             for role in ROLES:
                 labels = groups.get(role)
@@ -119,11 +158,16 @@ def matches(root, groups):
                     continue
                 for label in labels:
                     key = _key(label)
-                    if key and db.execute(
+                    if not key:
+                        continue
+                    queried = True
+                    if db.execute(
                             'SELECT 1 FROM artists WHERE excluded_at IS NULL AND key='
                             'COALESCE((SELECT artist FROM aliases WHERE role=? AND alias=?),?)',
                             (role, key, key)).fetchone():
                         return True
+        if miss is not None and queried and before is not None and before == miss.snapshot(path, groups):
+            miss.signature = before
     except (sqlite3.Error, OSError, ValueError):
         return False
     return False

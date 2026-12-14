@@ -11,6 +11,7 @@
   "background_nice": 0,
   "cache_album_background": false,
   "memory_uploads": false,
+  "reuse_artist_misses": false,
   "idle_seconds": 120,
   "collage_interval_seconds": 120,
   "collage_duration_seconds": 15,

@@ -159,6 +159,13 @@ to `false`. Restart the bridge after changing either setting.
 
 Neither setting changes image generation eligibility or the polling interval.
 
+For installations using the artist roster, `"reuse_artist_misses": true` skips
+reopening SQLite on each poll after one unsuccessful match for unchanged credits.
+It defaults to `false`. The bridge keeps one negative result in memory and checks
+the roster file's identity and timestamps before reuse. Concurrent writes, WAL
+files and uncertain reads bypass the optimization. Favorites and newly arrived
+artwork are still checked. The generation worker checks eligibility independently.
+
 ### Background CPU priority on Linux
 
 Set `"background_nice": 10` in the private configuration and restart the bridge to give

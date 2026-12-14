@@ -129,6 +129,7 @@ class Backgrounds:
         self.favorites = background_favorites.Favorites(config)
         self.paid = config.get('album_background_generation_enabled') is True
         self.use_roster = config.get('album_background_use_artist_roster') is True
+        self.roster_miss = artist_roster.LastMiss() if config.get('reuse_artist_misses') is True else None
         approved = config.get('album_background_generation_editions', [])
         self.approved = frozenset(k for k in approved if isinstance(k, str)) if isinstance(approved, list) else frozenset()
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='album-background',
@@ -171,9 +172,9 @@ class Backgrounds:
         # Conflicting historical names must not result in a third charge.
         return (images[0] if len(images) == 1 else None), bool(images or blocked)
 
-    def _eligible(self, editions, resource, groups):
+    def _eligible(self, editions, resource, groups, *, miss=None):
         return (editions[0] in self.approved
-                or (self.use_roster and groups and artist_roster.matches(self.root.parent, groups))
+                or (self.use_roster and groups and artist_roster.matches(self.root.parent, groups, miss=miss))
                 or any(self.favorites.matches(edition, resource) for edition in editions))
 
     def lookup(self, edition, title, artist, *, groups=None, aliases=(), resource=None,
@@ -190,7 +191,7 @@ class Backgrounds:
         path = self.path_for(edition)
         if not (self.paid and allow_paid and _safe_text(title) and (not artist or _safe_text(artist))):
             return None
-        if self.pending is not None or not self._eligible(editions, resource, groups):
+        if self.pending is not None or not self._eligible(editions, resource, groups, miss=self.roster_miss):
             return None
         key = _project_key() if self.key_file else os.environ.get('OPENAI_API_KEY', '').strip()
         if not key:

@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- Optionally skip repeated artist database lookups when the same credits did not qualify. Eligibility is checked again before generation.
+
 - Render album changes once, with optional reuse of one prepared landscape and direct JPEG uploads from memory. Keep setup previews and TV recovery state on disk.
 
 - Added optional Linux `background_nice` for dedicated workers. Display scheduling stays unchanged. Disabled by default.

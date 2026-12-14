@@ -140,6 +140,21 @@ Edit `config.json` for UPnP:
 - `library_resource_prefix`: matching MinimServer resource URL path prefix. The example defaults to `/minimserver/*/AudirvanaLibrary/`.
 - Timing/history settings: seconds and number of distinct albums. Keep `history_limit` at 28 for the intended layout.
 
+### Accented names and Japanese titles
+
+Pillow's built-in fallback can leave gaps in names and titles. For predictable
+coverage on a minimal installation, place a licensed copy of DejaVu Sans at
+`fonts/DejaVuSans.ttf` next to `layouts.py`. For Japanese, also place Noto Sans CJK
+Regular (Japanese face first) at `fonts/NotoSansCJK-Regular.ttc`. Keep their license
+notices there. These files are optional, local and excluded from version control.
+Restart the bridge after changing them.
+
+The bridge also checks common system locations and falls back to Pillow if it
+cannot open a suitable file. Lines with kana or ideographs use the Japanese face
+when available. Accents are composed for display only. No font covers every script.
+After installation, check the selected faces from the bridge environment with
+`python -c "import layouts; print(layouts.font(56, 'Étude').getname(), layouts.font(56, '東京').getname())"`.
+
 ### Reducing repeated image work
 
 Two optional settings in the bridge configuration work independently. Both default

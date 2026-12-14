@@ -1,5 +1,9 @@
 """Static 4K artwork layouts for the listening-room display."""
 import math
+import re
+import threading
+import unicodedata
+from functools import lru_cache
 import timing
 import dates
 import programme_context
@@ -9,21 +13,45 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 
-def font(size):
-    for name in ['/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf',
-                 '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf',
-                 '/System/Library/Fonts/Helvetica.ttc']:
-        if Path(name).exists():
-            return ImageFont.truetype(name, size)
+_FONTS = Path(__file__).resolve().parent / 'fonts'
+_WESTERN = (_FONTS / 'DejaVuSans.ttf',
+            '/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf',
+            '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf',
+            '/usr/share/fonts/TTF/DejaVuSans.ttf',
+            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+            '/System/Library/Fonts/Helvetica.ttc')
+_JAPANESE = (_FONTS / 'NotoSansCJK-Regular.ttc',
+             '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+             '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc',
+             '/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc')
+_CJK = re.compile(r'[\u3000-\u30ff\u31f0-\u31ff\u3400-\u9fff\uf900-\ufaff\uff01-\uffef\U00020000-\U000323af]')
+_faces = threading.local()
+
+
+def _load_font(size, japanese):
+    for path in ((_JAPANESE + _WESTERN) if japanese else _WESTERN):
+        try:
+            if Path(path).is_file():
+                return ImageFont.truetype(str(path), size)
+        except OSError:
+            continue
     return ImageFont.load_default(size=size)
 
 
+def font(size, text=''):
+    # Avoid reopening each face for every row. Never key the cache by private text
+    # or share mutable FreeType faces across rendering threads.
+    if not hasattr(_faces, 'get'):
+        _faces.get = lru_cache(maxsize=24)(_load_font)
+    return _faces.get(size, bool(_CJK.search(text)))
+
+
 def fit_text(draw, text, maximum, size):
-    text = ' '.join(limit_text(text).split())
-    f = font(size)
+    text = ' '.join(unicodedata.normalize('NFC', limit_text(text)).split())
+    f = font(size, text)
     while draw.textlength(text, font=f) > maximum and size > 34:
         size -= 2
-        f = font(size)
+        f = font(size, text)
     if draw.textlength(text, font=f) <= maximum or len(text) <= 1:
         return text, f
     low, high = 0, len(text)
@@ -61,12 +89,11 @@ class Column:
     def block(self, value, size=48, color=(242,235,219), lines=2, gap=28):
         if not value:
             return
-        value = limit_text(str(value))
-        face = font(size)
+        value = unicodedata.normalize('NFC', limit_text(str(value)))
         rows, line = [], ''
         for word in value.split():
             candidate = (line+' '+word).strip()
-            if line and self.draw.textlength(candidate, font=face) > self.width:
+            if line and self.draw.textlength(candidate, font=font(size, candidate)) > self.width:
                 rows.append(line); line = word
             else:
                 line = candidate

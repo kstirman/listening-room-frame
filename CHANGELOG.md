@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- Support app-local Unicode fonts on minimal systems. Normalize display accents and select a Japanese face for mixed Japanese lines. Reuse font sizes within each rendering thread.
+
 - Optionally skip repeated artist database lookups when the same credits did not qualify. Eligibility is checked again before generation.
 
 - Render album changes once, with optional reuse of one prepared landscape and direct JPEG uploads from memory. Keep setup previews and TV recovery state on disk.

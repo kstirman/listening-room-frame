@@ -61,3 +61,6 @@ rollback24/
 artist-roster.sqlite3*
 listening-stats.sqlite3*
 artist-seed.json
+
+# Optional locally installed typefaces and their license files
+/fonts/

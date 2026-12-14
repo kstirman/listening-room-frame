@@ -8,6 +8,7 @@
     "renderer.local"
   ],
   "poll_seconds": 2,
+  "background_nice": 0,
   "idle_seconds": 120,
   "collage_interval_seconds": 120,
   "collage_duration_seconds": 15,

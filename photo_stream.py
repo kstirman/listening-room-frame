@@ -12,6 +12,7 @@ import threading
 import time
 from PIL import Image, ImageOps
 import idle_photos
+import background_priority
 import photo_metadata
 from photo_themes import Planner
 from photo_places import Places
@@ -371,6 +372,7 @@ class Stream:
             size=p.stat().st_size;p.unlink();total-=size;count-=1
 
     def work(self):
+        background_priority.lower_current_worker(self.config.get('background_nice', 0))
         index=None
         try:
             with (self.root/'worker.lock').open('a') as lockfile:

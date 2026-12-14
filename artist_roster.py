@@ -13,6 +13,8 @@ import time
 import unicodedata
 from zoneinfo import ZoneInfo
 
+import background_priority
+
 LOG = logging.getLogger('frame-art')
 DAY = 86400
 ROLES = ('artist', 'performer', 'composer', 'songwriter')
@@ -191,6 +193,7 @@ class Schedule:
     def __init__(self, root, config):
         self.root = root
         self.days = config['artist_roster_refresh_days']
+        self.background_nice = config.get('background_nice', 0)
         self.timezone = config.get('artist_roster_timezone', 'UTC')
         self.due = 0
         self.worker = None
@@ -207,11 +210,12 @@ class Schedule:
 
     def _run(self):
         try:
+            nice = background_priority.lower_current_worker(self.background_nice)
             added = refresh(self.root, self.days, timezone=self.timezone)
             saved = status(self.root)
             self.due = saved['last_success'] + DAY * self.days
-            LOG.info('Artist roster checked: %d active, %d added, next due %d',
-                     saved['artists'], added, self.due)
+            LOG.info('Artist roster checked: %d active, %d added, next due %d%s',
+                     saved['artists'], added, self.due, '' if nice is None else f', worker nice {nice}')
         except Exception as error:
             self.due = time.time() + 3600
             LOG.warning('Artist roster check deferred: %s', type(error).__name__)

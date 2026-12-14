@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 import xml.etree.ElementTree as ET
 import gzip
 import requests
+import background_priority
 from network_limits import fetch
 
 LOG = logging.getLogger(__name__)
@@ -256,7 +257,8 @@ def mb_facts(album, release):
 
 
 class Resolver:
-    def __init__(self, path, enabled=False, get=requests.get):
+    def __init__(self, path, enabled=False, get=requests.get, *, background_nice=0):
+        self.background_nice = background_nice
         self.cache = Cache(Path(path).resolve())
         self.enabled = enabled
         self.provider = MusicBrainz(self.cache, get)
@@ -290,6 +292,7 @@ class Resolver:
         return fields
 
     def _run(self, identity, album):
+        background_priority.lower_current_worker(self.background_nice)
         try:
             result = self.provider.discover(album)
             self.cache.write([('musicbrainz-album',identity,result)], ('musicbrainz',identity,result['status']))

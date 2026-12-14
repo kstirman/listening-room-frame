@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageOps
 import requests
 import artist_roster
 import background_favorites
+import background_priority
 from network_limits import fetch, json_value
 from cover_images import normalized_cover
 
@@ -127,7 +128,9 @@ class Backgrounds:
         self.use_roster = config.get('album_background_use_artist_roster') is True
         approved = config.get('album_background_generation_editions', [])
         self.approved = frozenset(k for k in approved if isinstance(k, str)) if isinstance(approved, list) else frozenset()
-        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='album-background')
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='album-background',
+                                         initializer=background_priority.lower_current_worker,
+                                         initargs=(config.get('background_nice', 0),))
         self.lock = threading.Lock()
         self.pending = None
 

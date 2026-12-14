@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 import requests
 import classical
 import catalog_pages
+import background_priority
 import timing
 import music_catalog
 import liner_notes
@@ -158,7 +159,8 @@ def fetch(path, params=None):
 
 
 class Resolver:
-    def __init__(self, get=fetch, cache_path=None):
+    def __init__(self, get=fetch, cache_path=None, *, background_nice=0):
+        self.background_nice = background_nice
         self.get = get
         self.disk = CatalogCache(cache_path) if cache_path else None
         self.cache = {}
@@ -195,6 +197,7 @@ class Resolver:
         return albums, 'ready' if albums else 'unmatched'
 
     def _run(self, key, album, artist, keep_ready=False):
+        background_priority.lower_current_worker(self.background_nice)
         try:
             edition = key[2] if len(key) > 2 else None
             albums, status = self.discover(album, artist, edition)

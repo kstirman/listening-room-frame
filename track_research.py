@@ -8,6 +8,7 @@ import time
 from queue import Queue
 
 import requests
+import background_priority
 from persistent_metadata import canonical, merge_missing
 
 LOG = logging.getLogger(__name__)
@@ -73,7 +74,8 @@ def recording_facts(recording):
 
 
 class Research:
-    def __init__(self, cache, provider):
+    def __init__(self, cache, provider, *, background_nice=0):
+        self.background_nice = background_nice
         self.cache = cache
         self.provider = provider
         self.pending = set()
@@ -101,6 +103,7 @@ class Research:
         return facts
 
     def run(self):
+        background_priority.lower_current_worker(self.background_nice)
         while True:
             job = self.queue.get()
             try:self.research(*job)

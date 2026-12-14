@@ -140,6 +140,20 @@ Edit `config.json` for UPnP:
 - `library_resource_prefix`: matching MinimServer resource URL path prefix. The example defaults to `/minimserver/*/AudirvanaLibrary/`.
 - Timing/history settings: seconds and number of distinct albums. Keep `history_limit` at 28 for the intended layout.
 
+### Background CPU priority on Linux
+
+Set `"background_nice": 10` in the private configuration and restart the bridge to give
+other work preference when CPU time is scarce. This applies to catalog refresh,
+metadata research, the artist roster, album generation and photo prefetch. It leaves
+the display loop, renderer polling, CPU affinity and request eligibility unchanged.
+Background results may arrive later under load. This setting does not cap CPU use
+or guarantee energy savings.
+
+Choose a whole number from 1 to 19. Higher values give workers less priority.
+Workers already running at a higher nice value keep it. Unsupported platforms,
+invalid values and denied adjustments leave scheduling unchanged. To undo, remove
+the key or set it to `0` (the default) and restart the bridge.
+
 ### Reducing renderer requests
 
 The standalone bridge and its systemd service wait once between polls. A local socket pair lets a shutdown signal interrupt that wait without a network connection. The optional setup manager has its own polling loop.

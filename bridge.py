@@ -179,10 +179,15 @@ class Bridge:
                     self.artist_schedule = artist_roster.Schedule(self.root, config)
             except (OSError, sqlite3.Error, ValueError) as error:
                 LOG.warning('Listening history unavailable: %s', type(error).__name__)
-        self.auto_catalog = auto_catalog.Resolver(cache_path=self.music_catalog.path)
+        background_nice = config.get('background_nice', 0)
+        self.auto_catalog = auto_catalog.Resolver(
+            cache_path=self.music_catalog.path, background_nice=background_nice)
         self.independent_catalog = persistent_metadata.Resolver(
-            self.music_catalog.path, enabled=config.get("musicbrainz_enabled", False))
-        self.recording_research = track_research.Research(self.independent_catalog.cache, self.independent_catalog.provider)
+            self.music_catalog.path, enabled=config.get("musicbrainz_enabled", False),
+            background_nice=background_nice)
+        self.recording_research = track_research.Research(
+            self.independent_catalog.cache, self.independent_catalog.provider,
+            background_nice=background_nice)
         self.photo_stream = Stream(config) if config.get("photo_stream_enabled", False) else None
         self.local_index = {}
         self.index_at = 0

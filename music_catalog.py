@@ -26,6 +26,7 @@ import classical
 import dates
 import library_authority
 import catalog_repairs
+import background_priority
 
 LOG = logging.getLogger(__name__)
 SCHEMA = '''
@@ -490,6 +491,7 @@ class Store:
         self.last_sync = time.monotonic()
         def run():
             try:
+                background_priority.lower_current_worker(config.get('background_nice', 0))
                 with library_authority.maintenance_lock():
                     self.sync_documents(config, source_dir)
                     if config.get('library_root'):

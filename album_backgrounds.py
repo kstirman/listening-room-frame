@@ -12,6 +12,7 @@ import threading
 
 from PIL import Image, ImageDraw, ImageOps
 import requests
+import artist_roster
 from network_limits import fetch, json_value
 from cover_images import normalized_cover
 
@@ -50,6 +51,7 @@ class Backgrounds:
         self.root = Path(root) / 'album-backgrounds'
         self.root.mkdir(mode=0o700, exist_ok=True)
         self.paid = config.get('album_background_generation_enabled') is True
+        self.use_roster = config.get('album_background_use_artist_roster') is True
         approved = config.get('album_background_generation_editions', [])
         self.approved = frozenset(k for k in approved if isinstance(k, str)) if isinstance(approved, list) else frozenset()
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='album-background')
@@ -59,28 +61,36 @@ class Backgrounds:
     def path_for(self, edition):
         return self.root / (hashlib.sha256(edition.encode()).hexdigest() + '.jpg')
 
-    def lookup(self, edition, title, artist):
+    def lookup(self, edition, title, artist, *, groups=None):
         if not edition:
             return None
         path = self.path_for(edition)
         if path.is_file() and not path.is_symlink():
             return path
         key = os.environ.get('OPENAI_API_KEY', '').strip()
-        if not (self.paid and edition in self.approved and key and title):
+        if not (self.paid and key and title):
             return None
         if path.with_suffix('.attempt').exists():
             return None
+        roster_credits = None
+        if edition not in self.approved:
+            if not (self.use_roster and groups and artist_roster.matches(self.root.parent, groups)):
+                return None
+            roster_credits = groups
         with self.lock:
             # A slow request must not queue a backlog of old playback events.
             if self.pending is None:
                 self.pending = path
-                self.worker.submit(self.generate, path, str(title)[:220], str(artist or '')[:180], key)
+                self.worker.submit(self.generate, path, str(title)[:220], str(artist or '')[:180],
+                                   key, roster_credits)
         return None
 
-    def generate(self, path, title, artist, key):
+    def generate(self, path, title, artist, key, roster_credits=None):
         temp = None
         try:
             if path.exists():
+                return
+            if roster_credits is not None and not artist_roster.matches(self.root.parent, roster_credits):
                 return
             # One paid attempt per edition across restarts/processes. Do not
             # retry automatically after an ambiguous network timeout.

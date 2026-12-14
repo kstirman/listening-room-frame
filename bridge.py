@@ -16,6 +16,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlparse
 import layouts
 import album_backgrounds
+import artist_roster
 import listening_stats
 import timing
 import liner_notes
@@ -162,6 +163,7 @@ class Bridge:
             LOG.warning('Music catalog import deferred: %s', type(error).__name__)
         self.backgrounds = None
         self.listening = None
+        self.artist_schedule = None
         if config.get('album_backgrounds_enabled') is True:
             try:
                 self.backgrounds = album_backgrounds.Backgrounds(self.root, config)
@@ -172,6 +174,8 @@ class Bridge:
                 self.listening = listening_stats.Observer(
                     listening_stats.Ledger(self.root / 'listening-stats.sqlite3'), 10,
                     config.get('poll_seconds', 3))
+                if config.get('artist_roster_refresh_days'):
+                    self.artist_schedule = artist_roster.Schedule(self.root, config)
             except (OSError, sqlite3.Error, ValueError) as error:
                 LOG.warning('Listening history unavailable: %s', type(error).__name__)
         self.auto_catalog = auto_catalog.Resolver(cache_path=self.music_catalog.path)
@@ -1403,10 +1407,15 @@ class Bridge:
         details = self.details(metadata)
         info = details or {}
         withheld = info.get('_withheld', ())
+        groups = None
         if observer is not None and identity:
             try:
                 if not withheld:
-                    observer.classify(listening_stats.dimensions(metadata, info))
+                    use_roster = (getattr(self, 'artist_schedule', None) is not None
+                                  or self.config.get('album_background_use_artist_roster') is True)
+                    if not use_roster or info.get('catalog_status') not in ('local_ambiguous', 'ambiguous'):
+                        groups = listening_stats.dimensions(metadata, info, roster=use_roster)
+                        observer.classify(groups)
             except (OSError, ValueError, sqlite3.Error) as error:
                 LOG.warning('Listening categories deferred: %s', type(error).__name__)
         display_key = album + ':' + json.dumps(details, sort_keys=True, ensure_ascii=False)
@@ -1418,7 +1427,8 @@ class Bridge:
             try:
                 self._playing_background = backgrounds.lookup(
                     album, info.get('display_album') or metadata.get('album'),
-                    info.get('display_artist') or metadata.get('albumArtist') or metadata.get('artist'))
+                    info.get('display_artist') or metadata.get('albumArtist') or metadata.get('artist'),
+                    groups=groups)
                 if self._playing_background:
                     asset = self._playing_background
                     display_key += f':landscape-v2:{asset.stem}:{asset.stat().st_mtime_ns}'
@@ -1546,6 +1556,8 @@ def main():
         signal.signal(signal.SIGINT, stop)
         while bridge.running:
             delay = bridge.config['poll_seconds']
+            if bridge.artist_schedule is not None:
+                bridge.artist_schedule.tick()
             try:
                 run_bounded(bridge.step)
                 if bridge._steady is not None and bridge._steady_display:

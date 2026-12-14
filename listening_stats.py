@@ -81,7 +81,7 @@ def _labels(value):
         result[label.casefold()] = label
     return list(result.values())
 
-def dimensions(metadata, details=None):
+def dimensions(metadata, details=None, *, roster=False):
     details = details or {}
     liner = details.get('liner_notes') or {}
     participants = []
@@ -94,6 +94,13 @@ def dimensions(metadata, details=None):
         participants = _labels(metadata.get('performer') or metadata.get('artist'))
     groups = {k:_labels(details.get(k) or metadata.get(k)) for k in ('genre','composer')}
     groups['performer'] = _labels(participants)
+    if roster:
+        groups['artist'] = _labels(_labels(metadata.get('artist')) +
+                                   _labels(metadata.get('albumArtist')) +
+                                   _labels(details.get('display_artist')))
+        groups['songwriter'] = _labels(_labels(liner.get('songwriters')) +
+                                       _labels(details.get('songwriters')) +
+                                       _labels(metadata.get('songwriters')))
     for kind in ('recording_year','composition_year','release_year'):
         year = details.get(kind) or metadata.get(kind)
         if not year and kind=='release_year':
@@ -147,7 +154,7 @@ class Ledger:
         # source does not overwrite previously known facts with blanks.
         with self.connect() as d:
             for kind,labels in groups.items():
-                if kind not in KINDS or not labels:
+                if kind not in KINDS + ('artist', 'songwriter') or not labels:
                     continue
                 d.execute('DELETE FROM play_dimensions WHERE track_key=? AND kind=?',(track,kind))
                 d.executemany('INSERT INTO play_dimensions VALUES (?,?,?,?)',

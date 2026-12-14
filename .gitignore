@@ -56,3 +56,8 @@ rollback24/
 
 # Optional native UPnP observer build products
 /rust-observer/target/
+
+# Private listening history, credits and artist eligibility
+artist-roster.sqlite3*
+listening-stats.sqlite3*
+artist-seed.json

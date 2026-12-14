@@ -676,9 +676,10 @@ re-render without deleting its album history.
 Paid generation is separately off by default. To opt in, set
 `album_background_generation_enabled` to `true`, list specific edition keys
 in `album_background_generation_editions`, and supply `OPENAI_API_KEY` to the
-service without committing it. Generate only for editions you explicitly
-approved. A single worker sends the approved title and artist to the image API;
-an optional, user-supplied portrait at `album-backgrounds/portraits/<same-hash>.jpg`
+service without committing it. The explicit list is the only approval source
+unless you also opt into the artist rule below. A single worker sends the
+approved title and artist to the image API.
+An optional, user-supplied portrait at `album-backgrounds/portraits/<same-hash>.jpg`
 is sent only for that edition. Use only artwork you have permission to use.
 An attempt marker prevents duplicate charges, including after an uncertain
 response. Removing that marker to retry is a manual choice.
@@ -689,3 +690,54 @@ The ledger stores salted track/album identifiers and timestamps, and can
 include genre and credits for local summaries. It is not uploaded by this
 feature. Neither option requires changing network or TV settings. Keep your
 state directory, listening history, credentials and images out of Git.
+
+### Optional artist roster
+
+For a new installation, create a private JSON file outside the checkout.
+Use `{"names":[]}` to start empty, or supply full names and optional
+role-specific aliases as in this synthetic example.
+
+```json
+{"names":["Example Writer"],"aliases":[["composer","E. Writer","Example Writer"]]}
+```
+
+Use the same private state directory as the bridge. Initialize once, then
+inspect the count and last successful check (Unix seconds) with the second command.
+
+```sh
+python artist_roster.py --state-dir /private/state --seed /private/artist-seed.json
+python artist_roster.py --state-dir /private/state
+```
+
+Enable UPnP listening statistics and set `"artist_roster_refresh_days": 7`
+in the bridge config. Set `artist_roster_timezone` to an IANA time zone for
+listening dates (default UTC, requires local time zone data). Restart the
+bridge after changing settings. The continuous bridge checks on startup,
+then every configured number of 24-hour periods (1–365). Zero or omission
+disables refresh. A missed interval triggers one catch-up. A failed check
+keeps the last successful state and retries in an hour while running.
+The bridge uses its existing loop and a short-lived worker. No extra timer,
+media scan, network access or image generation is part of refresh.
+
+Artists qualify on **10 distinct recorded albums** over the available history
+or **25 confirmed track plays on at least 5 dates in the last 90 days**.
+An event counts once per person across roles. Credits can include artists,
+performers (including conductors), composers and songwriters. Titles alone
+never qualify. Matching uses normalized exact labels and configured aliases.
+Only recognized track identities with recorded credits contribute. Some
+proxies omit these IDs. Local and streamed editions have separate keys.
+Earlier events may lack artist and songwriter fields.
+
+Back up `artist-roster.sqlite3` and `listening-stats.sqlite3` privately using
+SQLite snapshots. All additions persist, including when listening changes.
+To remove a canonical name explicitly, run
+`python artist_roster.py --state-dir /private/state --exclude "Example Writer"`.
+An exclusion survives refresh and reseeding. Restore a missing roster from
+backup to retain exclusions and all earlier additions.
+
+Setting `album_background_use_artist_roster` to `true` **also authorizes
+future paid backgrounds** for eligible credits during recognized playback
+when statistics, backgrounds and paid generation are enabled and a key is
+present. It defaults to false. A missing or locked roster grants no approval.
+Explicitly approved editions remain independent. Turning off refresh alone
+leaves the stored list available. Disable paid generation to stop new requests.

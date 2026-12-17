@@ -335,7 +335,7 @@ Independent community project; not affiliated with Samsung, Qobuz, MinimServer o
 
 ### Recovery from stalled TV requests
 
-The Linux service bounds each complete artwork update to 120 seconds, including TV cleanup. A stalled operation logs only stack locations (no source text or local values) and exits unsuccessfully so the supplied service restarts it after 30 seconds. Idle restoration on exit and `--restore` have a 30-second limit. A stop request shortens an active deadline to at most 30 seconds. Standalone runs exit on timeout and need to be started again manually.
+The Linux service bounds each complete artwork update to 120 seconds, including TV cleanup. A stalled operation logs only stack locations (no source text or local values) and exits unsuccessfully so the supplied service restarts it after 30 seconds. During a service stop, the current update and automatic restoration share up to three seconds from the first stop signal. If a TV call stalls, the worker exits with a recovery notice and keeps the last saved state. Use `--restore` for a separate restoration attempt with a 30-second limit. Standalone runs exit on timeout and need to be started again manually.
 
 This also covers TV event streams that keep a socket active without delivering the requested response. Recovery uses the existing saved artwork state; an upload interrupted before its returned ID is saved may leave an orphan image on the TV. The deadline is a recovery safeguard, not proof of the cause of every display freeze.
 

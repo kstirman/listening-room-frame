@@ -1595,13 +1595,26 @@ class Bridge:
             tv.close()
 
 
-def run_bounded(action, seconds=120):
+STOP_GRACE_SECONDS = 3.0
+
+
+def finish_stop(*_):
+    # A wedged socket can also block in cleanup. Preserve the state on disk.
+    try:
+        os.write(2, b'Frame stop deadline reached. Artwork recovery may be pending.\n')
+    finally:
+        os._exit(0)
+
+
+def run_bounded(action, seconds=120, stop_deadline=None):
     """Bound an entire operation, including continuously active socket waits.
 
     Linux main-thread entry point only. Exit on expiry rather than unwinding
     through potentially blocked TV cleanup; the user service restarts us.
     """
     def expired(_signum, frame):
+        if stop_deadline is not None and stop_deadline() is not None:
+            finish_stop()
         # Locations only: source lines/locals could expose URLs or credentials.
         try:
             locations = []
@@ -1616,8 +1629,13 @@ def run_bounded(action, seconds=120):
             os._exit(1)
 
     previous = signal.signal(signal.SIGALRM, expired)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        # A stop may have arrived before the operation timer was armed.
+        if stop_deadline is not None:
+            deadline = stop_deadline()
+            if deadline is not None:
+                signal.setitimer(signal.ITIMER_REAL, max(.001, deadline - time.monotonic()))
         return action()
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
@@ -1641,13 +1659,22 @@ def main():
         run_bounded(bridge.step)
         return
     reader, writer = socket.socketpair()
+    deadline = None
+
+    def stop_deadline():
+        return deadline
+
     with reader, writer:
         def stop(*_):
+            nonlocal deadline
+            if deadline is not None:
+                return
+            deadline = time.monotonic() + STOP_GRACE_SECONDS
             bridge.running = False
             writer.close()  # EOF interrupts a pending wait, including a signal just before it.
             remaining, _ = signal.getitimer(signal.ITIMER_REAL)
-            if remaining > 30:
-                signal.setitimer(signal.ITIMER_REAL, 30)
+            if remaining > STOP_GRACE_SECONDS:
+                signal.setitimer(signal.ITIMER_REAL, STOP_GRACE_SECONDS)
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         while bridge.running:
@@ -1655,7 +1682,9 @@ def main():
             if bridge.artist_schedule is not None:
                 bridge.artist_schedule.tick()
             try:
-                run_bounded(bridge.step)
+                if not bridge.running:
+                    break
+                run_bounded(bridge.step, 120, stop_deadline)
                 if bridge._steady is not None and bridge._steady_display:
                     delay = bridge._steady.delay(delay, time.monotonic(),
                                                  bridge.last_tv_check + 30, bridge.next_collage)
@@ -1670,7 +1699,7 @@ def main():
             if bridge.running:
                 select.select([reader], [], [], max(0, delay))
     try:
-        run_bounded(bridge.restore, 30)
+        run_bounded(bridge.restore, 30, stop_deadline)
     except Exception as error:
         LOG.warning('Restore pending: %s', type(error).__name__)
 

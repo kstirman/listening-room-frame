@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17
+
+- Bound a blocked artwork step and restoration to a shared three-second service stop window. Repeated signals cannot extend it. Normal artwork updates and manual recovery keep their existing timeouts. A slow TV can leave restoration pending. To reproduce the stop cases, run `python -m unittest test_stop test_poll_cadence test_watchdog`. The tests use a synthetic blocked socket and a shortened deadline, with no live TV.
+
 ## 2026-12-13
 
 - Recognize original filenames behind transport suffixes and tolerate typography differences when a specific file or provider track anchors the match. Reject conflicting recordings.

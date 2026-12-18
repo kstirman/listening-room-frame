@@ -5,6 +5,7 @@ import threading
 import unicodedata
 from functools import lru_cache
 import timing
+import signal_card
 import dates
 import programme_context
 from playback_text import limit_text
@@ -134,8 +135,9 @@ def music_identity(column, album, artist, track=''):
         column.block(track, 56, (226,221,209), 3, 40)
 
 
-def current(cover_path, title, artist, output, recording_year='', date_line='', duration_seconds=None, track_title=''):
+def current(cover_path, title, artist, output, recording_year='', date_line='', duration_seconds=None, track_title='', signal=None):
     canvas = sleeve(cover_path)
+    signal_card.draw(canvas, signal, font)
     column = Column(canvas, y=480)
     music_identity(column, title, artist, track_title)
     column.y, column.bottom = 1840, 2120
@@ -232,7 +234,8 @@ def programme(column, context):
 def classical(cover_path, details, output):
     canvas = sleeve(cover_path)
     context = programme_context.extract(details)
-    column = Column(canvas, y=160, bottom=1080 if context else 1230)
+    signal_card.draw(canvas, details.get('_signal'), font)
+    column = Column(canvas, y=240 if details.get('_signal') else 160, bottom=1080 if context else 1230)
     muted = (214,210,198)
     column.block(details.get('composer'), 64, muted, 2)
     pending = details.get('catalog_status') == 'searching'
@@ -309,7 +312,8 @@ def liner(cover_path, title, artist, output, details):
     """Artwork leads; one sourced connection or a few track credits support it."""
     canvas = sleeve(cover_path)
     context = programme_context.extract(details)
-    column = Column(canvas, y=180, bottom=1050 if context else 1140)
+    signal_card.draw(canvas, details.get('_signal'), font)
+    column = Column(canvas, y=240 if details.get('_signal') else 180, bottom=1050 if context else 1140)
     muted = (214,210,198)
     notes = details.get('liner_notes') or {}
     music_identity(column, title, artist, details.get('display_track'))

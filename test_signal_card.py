@@ -1,0 +1,67 @@
+import time
+import unittest
+from unittest.mock import Mock
+
+from PIL import Image
+
+import layouts
+import signal_card
+import signal_sender
+
+
+class Card(unittest.TestCase):
+    def setUp(self):
+        self.observer = signal_card.Signal({'bridges': {'bridge': 'fir', 'other': 'flat'},
+                                            'direct': ['music']})
+        self.uri = 'http://bridge/audio/jfq-' + 'a'*36 + '.wav'
+        self.state = signal_sender.Renderer()
+
+    def metadata(self, uri):
+        return {'TrackMetaData': f'<item><res sampleFrequency="44100" bitsPerSample="24">{uri}</res></item>'}
+
+    def test_profile(self):
+        for uri, profile in [(self.uri, 'fir'),
+                             (self.uri.replace('bridge/audio/jfq', 'other/audio/jnl'), 'flat')]:
+            s = self.observer.read(self.metadata(uri), uri)
+            self.assertEqual((s['player'], s['mode']), ('JPLAY', profile))
+            self.assertFalse(s['diretta'])
+            canvas = Image.new('RGB', (3840, 2160))
+            signal_card.draw(canvas, s, layouts.font)
+            left, top, right, bottom = canvas.getbbox()
+            self.assertGreater(left, 2140)
+            self.assertLess(bottom, 240)
+        for uri in (self.uri.replace('bridge', 'untrusted'), self.uri.replace('jfq', 'jnq')):
+            self.assertIsNone(self.observer.read(self.metadata(uri), uri))
+
+    def test_gapless(self):
+        e = self.state.event
+        e('[DirettaSync] SDK profile after connectWait: msMode=4')
+        e('[AudioDecoder] Opening: ' + self.uri + '...')
+        e('[AudioEngine] Track opened: 44100Hz/24bit/2ch')
+        fmt = '[AudioDecoder] PCM BYPASS enabled - bit-perfect path (s32/44100Hz/24bit)'
+        self.assertIsNone(e(fmt))
+        first = e('[DirettaSync] OPEN COMPLETE')
+        self.assertNotIn('audio', first)
+        other = 'http://music/two'
+        self.assertIsNone(e('[AudioDecoder] Opening: ' + other + '...'))
+        e('Transitioning to next track (gapless)')
+        second = e(fmt)
+        self.assertNotEqual(first, second)
+        for packet, uri, mode in [(first, self.uri, 'fir'), (second, other, 'bypass')]:
+            self.observer.sock = Mock()
+            self.observer.sock.recv.side_effect = [b'bad', f'{time.time():.6f} {packet}'.encode(), BlockingIOError()]
+            info = self.observer.read({}, uri)
+            self.assertTrue(info['dds'] and info['diretta'])
+            self.assertEqual(info['mode'], mode)
+        self.assertEqual(info['player'], '')
+        self.observer.sock = None
+        self.observer.reset()
+        self.assertFalse(self.observer.read(self.metadata(other), other)['mode'])
+        e('[DirettaSync] Release()')
+        self.assertIsNone(e(fmt))
+
+    def test_expired(self):
+        self.observer.sock = Mock()
+        self.observer.sock.recv.side_effect = [b'1000000000.1 ' + b'a'*24 + b' 44100 24 1', BlockingIOError()]
+        self.assertIsNone(self.observer.read({}, self.uri))
+        self.assertIsNone(self.observer.last)

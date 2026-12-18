@@ -15,6 +15,7 @@ import time
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 import layouts
+import signal_card
 import album_backgrounds
 import background_identity
 import artist_roster
@@ -152,6 +153,8 @@ class Bridge:
         if source == 'upnp':
             if 'upnp_steady_seconds' in config:
                 self._steady = upnp_observer.Cadence(config['upnp_steady_seconds'])
+            if config.get('signal_card'):
+                self._signal = signal_card.Signal(config['signal_card'])
             self._upnp = upnp_observer.Observer(config.get('upnp_observer', 'python'))
         self.roon = RoonSource(config['roon_state_dir']) if source == 'roon' else None
         self.sonos = SonosSource(config.get('sonos_uid')) if source == 'sonos' else None
@@ -304,6 +307,8 @@ class Bridge:
             return status, metadata
         status = self.soap('GetTransportInfo').get('CurrentTransportState')
         if status != 'PLAYING':
+            if getattr(self, '_signal', None):
+                self._signal.reset()
             self._upnp.clear()
             if self._steady:
                 self._steady.reset()
@@ -314,6 +319,11 @@ class Bridge:
         if self._steady:
             self._steady.sample(time.monotonic(), self._upnp.repeated,
                                 self._listening_position, result.get('duration_seconds'))
+        if getattr(self, '_signal', None):
+            try:
+                self._strip = self._signal.read(position, uri)
+            except (ValueError, TypeError, OSError):
+                self._strip = None
         if urlparse(uri).hostname in self.config['local_art_hosts']:
             result['resource'] = uri
             if not result.get('albumArtURI'):
@@ -993,7 +1003,7 @@ class Bridge:
         elif entry:
             title = (details or {}).get('display_album') or title
             artist = (details or {}).get('display_artist') or entry.get('artist', '')
-            layouts.current(self.root / entry['cover'], title, artist, image, date_line=dates.display_line(details), duration_seconds=(details or {}).get('duration_seconds'), track_title=(details or {}).get('display_track', ''))
+            layouts.current(self.root / entry['cover'], title, artist, image, date_line=dates.display_line(details), duration_seconds=(details or {}).get('duration_seconds'), track_title=(details or {}).get('display_track', ''), signal=(details or {}).get('_signal'))
         return image, title
 
     def local_art_url(self, metadata):
@@ -1496,6 +1506,8 @@ class Bridge:
                         observer.classify(groups)
             except (OSError, ValueError, sqlite3.Error) as error:
                 LOG.warning('Listening categories deferred: %s', type(error).__name__)
+        if getattr(self, '_strip', None):
+            details = dict(details or {}, _signal=self._strip)
         display_key = album + ':' + json.dumps(details, sort_keys=True, ensure_ascii=False)
         self._playing_background = None
         backgrounds = getattr(self, 'backgrounds', None)

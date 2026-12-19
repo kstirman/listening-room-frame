@@ -70,7 +70,7 @@ Spotify now has an experimental read-only adapter with PKCE sign-in, token refre
 - Album cover, artist, title, and recording year where available.
 - Classical cards with separate composer, work, movement, conductor, ensemble, soloist, and composition date.
 - Explicit labels distinguish recording dates from original-release or release-date fallbacks. Uncertainty qualifiers remain visible.
-- Persistent, deduplicated 28-album history. Replaying an album moves it to the front. A 7-by-4 collage appears every two minutes for 15 seconds.
+- Persistent, deduplicated 28-album history. Replaying an album moves it to the front. The default collage runs for 15 seconds every two minutes. A new track takes priority over a collage and gets at least 15 seconds before rotation resumes at the default interval.
 - Local artwork through MinimServer; Qobuz artwork and track details through public album pages.
 - Read-only file tags plus a persistent, per-track enrichment store and protected overrides.
 - Respects normal TV mode and manual artwork choices. Restores the previous art after two minutes stopped or paused, or on a normal service stop.

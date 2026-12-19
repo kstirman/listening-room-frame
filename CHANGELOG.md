@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-18
+
+- Return to the current card on a track change, including when two tracks share artwork. Defer a due collage briefly so it cannot cover a newly selected card. Run `python -m unittest test_collage` for simulated transitions and rotation deadlines. These tests do not measure a television’s upload time.
+
 ## 2026-12-17
 
 - Bound a blocked artwork step and restoration to a shared three-second service stop window. Repeated signals cannot extend it. Normal artwork updates and manual recovery keep their existing timeouts. A slow TV can leave restoration pending. To reproduce the stop cases, run `python -m unittest test_stop test_poll_cadence test_watchdog`. The tests use a synthetic blocked socket and a shortened deadline, with no live TV.

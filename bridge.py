@@ -1204,6 +1204,10 @@ class Bridge:
         self.state.pop('pending', None)
         self.save()
 
+    def defer_collage(self, now):
+        # Protect the start of a track without resetting the whole rotation interval.
+        self.next_collage = max(self.next_collage, now + min(15, self.config.get('collage_interval_seconds', 120)))
+
     def rotate(self, tv, now):
         if self.config.get('source') == 'spotify':
             if self.state.get('view') == 'collage' and self.state.get('album_image'):
@@ -1448,7 +1452,10 @@ class Bridge:
             if idle_only:
                 idle = status in ('STOPPED', 'PAUSED_PLAYBACK', 'PAUSED', 'NO_MEDIA_PRESENT')
                 self.photo_stream.tick(self.state, idle=idle)
+        previous = getattr(self, '_last_playback_signature', None)
         self.observe_playback(status, metadata)
+        track_changed = (previous is not None and previous[0] == 'PLAYING'
+                         and previous != self._last_playback_signature)
         observer = getattr(self, 'listening', None)
         identity = None
         if observer is not None:
@@ -1545,6 +1552,11 @@ class Bridge:
                 LOG.warning('Album background lookup deferred: %s', type(error).__name__)
         display_changed = self.state.get('view') == 'photo' or self.state.get('display_key', album + ':null') != display_key
         now = time.monotonic()
+        if track_changed:
+            # Tracks can share a card. Return to the cached card without uploading it again.
+            self.defer_collage(now)
+            if self.state.get('view') == 'collage':
+                self.collage_until = 0
         due = (now >= self.collage_until if self.collage_until is not None else now >= self.next_collage)
         if (album == self.state.get('album') and self.state.get('owned')
                 and now - self.last_tv_check < 30 and not due and not display_changed):
@@ -1584,24 +1596,22 @@ class Bridge:
             self.phase = 'tv-upload'
             content = upload_art(tv, image)
             old_album = self.state.get('album_image') or owned
-            in_collage = self.state.get('view') == 'collage'
             self.state.setdefault('garbage', []).append(content)
             self.save()
-            if not in_collage:
-                self.select(tv, content)
+            self.select(tv, content)
             self.state['garbage'].remove(content)
             if old_album:
                 self.state['garbage'].append(old_album)
             self.state.update(album_image=content, album=album, title=title, display_key=display_key, classical=details)
-            if not in_collage:
-                self.state['view'] = 'album'
-                old_photo = self.state.pop('photo_image', None)
-                if old_photo:
-                    self.state['garbage'].append(old_photo)
-                    self.next_collage = time.monotonic() + self.config.get('collage_interval_seconds', 120)
+            self.state['view'] = 'album'
+            self.collage_until = None
+            old_photo = self.state.pop('photo_image', None)
+            if old_photo:
+                self.state['garbage'].append(old_photo)
+                self.next_collage = time.monotonic() + self.config.get('collage_interval_seconds', 120)
+            self.defer_collage(time.monotonic())
             self.save()
             self.cleanup(tv)
-            self.rotate(tv, time.monotonic())
             LOG.info('Displayed album: %s (%.1fs after detection)', title or 'local album', time.monotonic() - started)
         finally:
             tv.close()

@@ -35,16 +35,35 @@ class CollageTests(unittest.TestCase):
   self.assertEqual(self.b.next_collage,240)
   with patch('bridge.time.monotonic',return_value=240):self.b.step()
   self.assertEqual(self.tv.upload.call_count,1)
- def test_new_album_during_collage_returns_latest(self):
+ def test_new_album_preempts_collage(self):
   self.start_collage()
   self.b.cover=Mock(return_value=(Path('new.jpg'),'New album'))
   self.tv.upload.return_value='NEW_ALBUM'
   self.b.playback.return_value=('PLAYING',{'album_id':'b'})
   with patch('bridge.time.monotonic',return_value=125):self.b.step()
-  self.assertEqual(self.current,'COLLAGE')
-  with patch('bridge.time.monotonic',return_value=135):self.b.step()
   self.assertEqual(self.current,'NEW_ALBUM')
+  self.assertIsNone(self.b.collage_until)
+  self.assertEqual(self.b.next_collage,240)
   self.tv.delete.assert_called_with('ALBUM')
+ def test_same_card_track_change_reuses_album_during_collage(self):
+  self.start_collage()
+  self.b.playback.return_value=('PLAYING',{'album_id':'a','object_id':'next'})
+  with patch('bridge.time.monotonic',return_value=121):self.b.step()
+  self.assertEqual(self.current,'ALBUM')
+  self.assertEqual(self.tv.upload.call_count,1)
+  self.assertIsNone(self.b.collage_until)
+ def test_new_card_beats_due_collage_then_rotation_resumes(self):
+  self.b.details.return_value={'display_track':'Next movement'}
+  self.b.card=Mock(return_value=(Path('new.jpg'),'Album'))
+  self.tv.upload.return_value='NEXT'
+  with patch('bridge.time.monotonic',return_value=120):self.b.step()
+  self.assertEqual(self.current,'NEXT')
+  self.assertEqual(self.b.next_collage,135)
+  self.tv.upload.return_value='COLLAGE'
+  with patch('bridge.time.monotonic',return_value=134):self.b.step()
+  self.assertEqual(self.current,'NEXT')
+  with patch('bridge.layouts.collage'),patch('bridge.time.monotonic',return_value=135):self.b.step()
+  self.assertEqual(self.current,'COLLAGE')
  def test_restore_from_collage_cleans_both_images(self):
   self.start_collage();self.b.restore()
   self.assertEqual(self.current,'ORIGINAL')

@@ -102,23 +102,24 @@ def draw(canvas, info, font):
     line = '  ·  '.join(filter(None, labels))
     pen = ImageDraw.Draw(canvas, 'RGBA')
     face = font(46)
-    right = 3736
+    right = canvas.width - 104
+    top = canvas.height - 196
     width = int(pen.textlength(line, font=face))
     left = right - max(width, 950) - 64
-    pen.rounded_rectangle((left, 45, right, 196), radius=24, fill=(10, 15, 19, 205))
-    pen.text((right-32, 88), line, font=face, anchor='rm', fill='#f8f6ef')
+    pen.rounded_rectangle((left, top, right, top+151), radius=24, fill=(10, 15, 19, 205))
+    pen.text((right-32, top+43), line, font=face, anchor='rm', fill='#f8f6ef')
     x = right-32
     for key, label, color in [('fir', 'Correction', '#80e6a4'), ('flat', 'Flat', '#a0d8ff'),
                               ('bypass', 'Bypass', '#d6afff')]:
         if info['mode'] == key:
-            pen.text((x, 154), label, font=face, anchor='rm', fill=color)
+            pen.text((x, top+109), label, font=face, anchor='rm', fill=color)
             x -= int(pen.textlength(label, font=face)) + 30
-            pen.ellipse((x-11, 143, x+11, 165), fill=color)
+            pen.ellipse((x-11, top+98, x+11, top+120), fill=color)
             x -= 44
     for badge in ('DPDK', 'DDS', 'Diretta'):
         if info.get(badge.lower()):
             face = font(35)
             w = int(pen.textlength(badge.upper(), font=face)) + 36
-            pen.rounded_rectangle((x-w, 126, x, 181), radius=9, outline='#dfdcd3', width=2)
-            pen.text((x-w/2, 154), badge.upper(), font=face, anchor='mm', fill='#f8f6ef')
+            pen.rounded_rectangle((x-w, top+81, x, top+136), radius=9, outline='#dfdcd3', width=2)
+            pen.text((x-w/2, top+109), badge.upper(), font=face, anchor='mm', fill='#f8f6ef')
             x -= w+18

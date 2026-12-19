@@ -327,9 +327,10 @@ def render(path, cover, title, artist, details, output, layouts, *, cache=None, 
 
 
 def _overlay(canvas, title, artist, details, output, layouts):
-    if details.get('_signal'):
-        layouts.signal_card.draw(canvas, details['_signal'], layouts.font)
-    col = layouts.Column(canvas,y=890,bottom=1790)
+    signal = details.get('_signal')
+    if signal:
+        layouts.signal_card.draw(canvas, signal, layouts.font)
+    col = layouts.Column(canvas, y=620 if signal else 890, bottom=1430 if signal else 1790)
     col.x,col.width=1750,1950
     work = details.get('work') or title
     track = details.get('movement') or details.get('display_track')
@@ -346,9 +347,9 @@ def _overlay(canvas, title, artist, details, output, layouts):
         col.block(notes['note'],66,lines=5)
     elif notes.get('personnel'):
         col.block(', '.join(p['name']+' ('+p['role']+')' for p in notes['personnel'][:4]),54,lines=3)
-    col.y,col.bottom=1720,1940
+    col.y,col.bottom=(1450,1610) if signal else (1720,1940)
     credits = list(dict.fromkeys(v for v in (details.get('conductor'),details.get('orchestra'),artist) if v))
     col.block(' · '.join(credits),49,lines=1,gap=12)
     col.block(layouts.dates.display_line(details),48,lines=1,gap=10)
-    layouts.track_timing(ImageDraw.Draw(canvas),details,col.x,1920,col.width)
+    layouts.track_timing(ImageDraw.Draw(canvas),details,col.x,1620 if signal else 1920,col.width)
     canvas.save(output, quality=95)

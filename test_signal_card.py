@@ -1,9 +1,10 @@
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from PIL import Image
+from PIL import Image, ImageChops
 
+import album_backgrounds
 import layouts
 import signal_card
 import signal_sender
@@ -29,9 +30,37 @@ class Card(unittest.TestCase):
             signal_card.draw(canvas, s, layouts.font)
             left, top, right, bottom = canvas.getbbox()
             self.assertGreater(left, 2140)
-            self.assertLess(bottom, 240)
+            self.assertEqual((top, right, bottom), (1964, 3737, 2116))
         for uri in (self.uri.replace('bridge', 'untrusted'), self.uri.replace('jfq', 'jnq')):
             self.assertIsNone(self.observer.read(self.metadata(uri), uri))
+
+    def test_signal_footer_clearance(self):
+        info = dict(player='JPLAY', source='Qobuz', rate=192000, bits=24,
+                    mode='fir', diretta=True, dds=True, dpdk=True)
+        title = 'A lengthy name ' * 12
+        details = dict(_signal=info, work=title, movement=title, composer=title,
+                       performer=title, duration_seconds=135, release_year='1999',
+                       composition=dict(index=3, durations=[135]*16),
+                       liner_notes=dict(note=title, label=title))
+        blank = Image.new('RGB', (3840, 2160))
+        expected = blank.copy()
+        signal_card.draw(expected, info, layouts.font)
+        self.assertGreater(expected.getbbox()[0], 2120)
+        footer = (2140, 1950, 3840, 2160)
+        for kind in ('current', 'classical', 'liner', 'landscape'):
+            card = blank.copy()
+            with self.subTest(kind=kind), patch('layouts.sleeve', return_value=card), patch.object(card, 'save'):
+                if kind == 'current':
+                    layouts.current(None, title, title, None, date_line=title,
+                                    duration_seconds=135, signal=info)
+                elif kind == 'classical':
+                    layouts.classical(None, details, None)
+                elif kind == 'liner':
+                    layouts.liner(None, title, title, None, details)
+                else:
+                    album_backgrounds._overlay(card, title, title, details, None, layouts)
+                self.assertIsNone(ImageChops.difference(card.crop(footer), expected.crop(footer)).getbbox())
+                self.assertIsNotNone(card.crop((2250, 1600, 3740, 1950)).getbbox())
 
     def test_gapless(self):
         e = self.state.event

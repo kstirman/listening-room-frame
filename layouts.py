@@ -140,7 +140,7 @@ def current(cover_path, title, artist, output, recording_year='', date_line='', 
     signal_card.draw(canvas, signal, font)
     column = Column(canvas, y=480)
     music_identity(column, title, artist, track_title)
-    column.y, column.bottom = 1840, 2120
+    column.y, column.bottom = (1640, 1920) if signal else (1840, 2120)
     column.block(date_line or ('Recorded · '+recording_year if recording_year else ''), 52, (210,205,191), 2)
     duration = timing.label(duration_seconds)
     if duration: column.block('Track length '+duration, 52, (210,205,191), 1)
@@ -234,8 +234,9 @@ def programme(column, context):
 def classical(cover_path, details, output):
     canvas = sleeve(cover_path)
     context = programme_context.extract(details)
-    signal_card.draw(canvas, details.get('_signal'), font)
-    column = Column(canvas, y=240 if details.get('_signal') else 160, bottom=1080 if context else 1230)
+    signal = details.get('_signal')
+    signal_card.draw(canvas, signal, font)
+    column = Column(canvas, y=90 if signal else 160, bottom=(950 if context else 1040) if signal else (1080 if context else 1230))
     muted = (214,210,198)
     column.block(details.get('composer'), 64, muted, 2)
     pending = details.get('catalog_status') == 'searching'
@@ -245,7 +246,9 @@ def classical(cover_path, details, output):
     column.block(details.get('movement') or (details.get('display_track') if pending else ''), 56, lines=3)
     if context:
         column.block('; '.join(filter(None, (details.get('soloist'), details.get('performer'), details.get('conductor'), details.get('orchestra')))), 56, muted, 2)
-    column.y, column.bottom = (1130 if context else max(column.y, 1130)), 1690
+    credits = 970 if signal else 1130
+    column.y = credits if context else max(column.y, credits)
+    column.bottom = 1500 if signal else 1690
     if context:
         programme(column, context)
     elif details.get('connections'):
@@ -254,9 +257,9 @@ def classical(cover_path, details, output):
         if details.get('conductor'): column.block('Conductor · '+details['conductor'], 56, muted, 2)
         column.block(details.get('orchestra'), 56, muted, 2)
         column.block('; '.join(filter(None, (details.get('soloist'), details.get('performer')))), 56, muted, 2)
-    column.y, column.bottom = 1710, 1800
+    column.y, column.bottom = (1520, 1610) if signal else (1710, 1800)
     column.block(dates.display_line(details, include_composition=False), 52, muted, 1)
-    track_timing(column.draw, details, column.x, 1840, column.width)
+    track_timing(column.draw, details, column.x, 1620 if signal else 1840, column.width)
     canvas.save(output, quality=95)
 
 
@@ -312,12 +315,15 @@ def liner(cover_path, title, artist, output, details):
     """Artwork leads; one sourced connection or a few track credits support it."""
     canvas = sleeve(cover_path)
     context = programme_context.extract(details)
-    signal_card.draw(canvas, details.get('_signal'), font)
-    column = Column(canvas, y=240 if details.get('_signal') else 180, bottom=1050 if context else 1140)
+    signal = details.get('_signal')
+    signal_card.draw(canvas, signal, font)
+    column = Column(canvas, y=90 if signal else 180, bottom=(930 if context else 1000) if signal else (1050 if context else 1140))
     muted = (214,210,198)
     notes = details.get('liner_notes') or {}
     music_identity(column, title, artist, details.get('display_track'))
-    column.y, column.bottom = (1120 if context else max(column.y+50, 1120)), 1700
+    credits = 960 if signal else 1120
+    column.y = credits if context else max(column.y+50, credits)
+    column.bottom = 1530 if signal else 1700
     if context:
         programme(column, context)
     elif details.get('connections'):
@@ -333,7 +339,7 @@ def liner(cover_path, title, artist, output, details):
             if notes.get(field):
                 column.block(lead+notes[field], 46, muted, 2, 12)
                 break
-    column.y, column.bottom = 1740, 2120
+    column.y, column.bottom = (1550, 1930) if signal else (1740, 2120)
     if details.get('composition_year') and not context: column.block('Composed · '+details['composition_year'], 52, muted, 1, 12)
     footer = []
     if notes.get('recordingDate'): footer.append('Recorded '+notes['recordingDate'])

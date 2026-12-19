@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+- Move the signal panel to the lower right on music cards. Reserve space below credits and timing when the panel is present. Run `python -m unittest test_signal_card` to check placement and footer clearance.
+
 - Return to the current card on a track change, including when two tracks share artwork. Defer a due collage briefly so it cannot cover a newly selected card. Run `python -m unittest test_collage` for simulated transitions and rotation deadlines. These tests do not measure a television’s upload time.
 
 ## 2026-12-17

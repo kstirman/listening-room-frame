@@ -329,7 +329,7 @@ def render(path, cover, title, artist, details, output, layouts, *, cache=None, 
 def _overlay(canvas, title, artist, details, output, layouts):
     signal = details.get('_signal')
     if signal:
-        layouts.signal_card.draw(canvas, signal, layouts.font)
+        layouts.signal_card.draw(canvas, signal, layouts.font, left=1750)
     col = layouts.Column(canvas, y=620 if signal else 890, bottom=1430 if signal else 1790)
     col.x,col.width=1750,1950
     work = details.get('work') or title

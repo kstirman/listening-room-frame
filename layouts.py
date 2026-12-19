@@ -236,10 +236,16 @@ def classical(cover_path, details, output):
     context = programme_context.extract(details)
     signal = details.get('_signal')
     signal_card.draw(canvas, signal, font)
-    column = Column(canvas, y=90 if signal else 160, bottom=(950 if context else 1040) if signal else (1080 if context else 1230))
+    column = Column(canvas, y=160, bottom=1080 if context else 1230)
+    # Keep short titles and their artist together, leaving room for longer programmes.
+    pending = details.get('catalog_status') == 'searching'
+    simple = signal and not context and not pending and not any(details.get(key) for key in (
+        'connections', 'composition_year', 'orchestra', 'conductor', 'soloist'))
+    if signal:
+        column.y = (260 if details.get('composer') or details.get('movement') else 480) if simple else 90
+        column.bottom = 1160 if simple else (950 if context else 1040)
     muted = (214,210,198)
     column.block(details.get('composer'), 64, muted, 2)
-    pending = details.get('catalog_status') == 'searching'
     column.block((details.get('display_album') or details.get('work')) if pending else details.get('work'), 92, lines=3)
     if pending: column.block('Looking up work and credits…', 52, muted, 1)
     if details.get('composition_year') and not context: column.block('Composed · '+details['composition_year'], 52, muted, 1)
@@ -247,7 +253,7 @@ def classical(cover_path, details, output):
     if context:
         column.block('; '.join(filter(None, (details.get('soloist'), details.get('performer'), details.get('conductor'), details.get('orchestra')))), 56, muted, 2)
     credits = 970 if signal else 1130
-    column.y = credits if context else max(column.y, credits)
+    column.y = column.y + 28 if simple else (credits if context else max(column.y, credits))
     column.bottom = 1500 if signal else 1690
     if context:
         programme(column, context)
@@ -256,10 +262,23 @@ def classical(cover_path, details, output):
     else:
         if details.get('conductor'): column.block('Conductor · '+details['conductor'], 56, muted, 2)
         column.block(details.get('orchestra'), 56, muted, 2)
-        column.block('; '.join(filter(None, (details.get('soloist'), details.get('performer')))), 56, muted, 2)
-    column.y, column.bottom = (1520, 1610) if signal else (1710, 1800)
-    column.block(dates.display_line(details, include_composition=False), 52, muted, 1)
-    track_timing(column.draw, details, column.x, 1620 if signal else 1840, column.width)
+        artists = '; '.join(filter(None, (details.get('soloist'), details.get('performer'))))
+        if simple and not artists and not details.get('_withheld') and details.get('display_artist') != details.get('composer'):
+            artists = details.get('display_artist')
+        column.block(artists, 56, muted, 2)
+    date = dates.display_line(details, include_composition=False)
+    if signal and not details.get('composition'):
+        duration = timing.label(details.get('duration_seconds'))
+        if duration:
+            column.draw.text((column.x + column.width, 1840), duration, font=font(52),
+                             fill=muted, anchor='rt')
+            column.width -= round(column.draw.textlength(duration, font=font(52))) + 54
+        column.y, column.bottom = 1840, 1930
+        column.block(date, 52, muted, 1)
+    else:
+        column.y, column.bottom = (1520, 1610) if signal else (1710, 1800)
+        column.block(date, 52, muted, 1)
+        track_timing(column.draw, details, column.x, 1620 if signal else 1840, column.width)
     canvas.save(output, quality=95)
 
 

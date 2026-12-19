@@ -30,7 +30,8 @@ class Card(unittest.TestCase):
             signal_card.draw(canvas, s, layouts.font)
             left, top, right, bottom = canvas.getbbox()
             self.assertGreater(left, 2140)
-            self.assertEqual((top, right, bottom), (1964, 3737, 2116))
+            self.assertEqual((left, top, right), (2250, 1964, 3741))
+            self.assertLess(bottom, 2120)
         for uri in (self.uri.replace('bridge', 'untrusted'), self.uri.replace('jfq', 'jnq')):
             self.assertIsNone(self.observer.read(self.metadata(uri), uri))
 
@@ -43,16 +44,23 @@ class Card(unittest.TestCase):
                        composition=dict(index=3, durations=[135]*16),
                        liner_notes=dict(note=title, label=title))
         blank = Image.new('RGB', (3840, 2160))
-        expected = blank.copy()
-        signal_card.draw(expected, info, layouts.font)
-        self.assertGreater(expected.getbbox()[0], 2120)
-        footer = (2140, 1950, 3840, 2160)
-        for kind in ('current', 'classical', 'liner', 'landscape'):
+        footer = (1700, 1950, 3840, 2160)
+        for kind in ('current', 'classical', 'liner', 'landscape', 'short'):
             card = blank.copy()
+            expected = blank.copy()
+            left = 1750 if kind == 'landscape' else 2250
+            signal_card.draw(expected, info, layouts.font, left=left)
+            self.assertEqual(expected.getbbox()[0], left)
             with self.subTest(kind=kind), patch('layouts.sleeve', return_value=card), patch.object(card, 'save'):
                 if kind == 'current':
                     layouts.current(None, title, title, None, date_line=title,
                                     duration_seconds=135, signal=info)
+                elif kind == 'short':
+                    layouts.classical(None, dict(work='Song', display_artist='Artist',
+                                                 duration_seconds=135, release_year='1999',
+                                                 _signal=info), None)
+                    self.assertIsNotNone(card.crop((2250, 630, 3740, 900)).getbbox())
+                    self.assertIsNotNone(card.crop((3500, 1840, 3740, 1930)).getbbox())
                 elif kind == 'classical':
                     layouts.classical(None, details, None)
                 elif kind == 'liner':
@@ -61,6 +69,16 @@ class Card(unittest.TestCase):
                     album_backgrounds._overlay(card, title, title, details, None, layouts)
                 self.assertIsNone(ImageChops.difference(card.crop(footer), expected.crop(footer)).getbbox())
                 self.assertIsNotNone(card.crop((2250, 1600, 3740, 1950)).getbbox())
+
+    def test_footer_hides_unknown_audio_path(self):
+        canvas = Image.new('RGB', (3840, 2160))
+        signal_card.draw(canvas, None, layouts.font)
+        self.assertIsNone(canvas.getbbox())
+        info = dict(source='Local', player='', mode='', rate=768000, bits=32)
+        signal_card.draw(canvas, info, layouts.font)
+        self.assertIsNone(canvas.crop((3300, 1980, 3740, 2160)).getbbox())
+        signal_card.draw(canvas, dict(info, mode='bypass', diretta=True), layouts.font)
+        self.assertIsNotNone(canvas.crop((3300, 1980, 3740, 2160)).getbbox())
 
     def test_gapless(self):
         e = self.state.event

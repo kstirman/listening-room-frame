@@ -93,33 +93,28 @@ class Signal:
                 'dds': bool(live and self.last[3])}
 
 
-def draw(canvas, info, font):
+def draw(canvas, info, font, *, left=2250):
+    """Two quiet rows aligned to the music column on a 4K card."""
     if not info:
         return
-    rate, bits = info['rate'], info['bits']
-    labels = [info['player'], info['source'], f'{bits} bit', f'{rate/1000:g} kHz',
-              f'{round(rate*bits*2/1000):,} kbps PCM']
-    line = '  ·  '.join(filter(None, labels))
     pen = ImageDraw.Draw(canvas, 'RGBA')
-    face = font(46)
-    right = canvas.width - 104
-    top = canvas.height - 196
-    width = int(pen.textlength(line, font=face))
-    left = right - max(width, 950) - 64
-    pen.rounded_rectangle((left, top, right, top+151), radius=24, fill=(10, 15, 19, 205))
-    pen.text((right-32, top+43), line, font=face, anchor='rm', fill='#f8f6ef')
-    x = right-32
-    for key, label, color in [('fir', 'Correction', '#80e6a4'), ('flat', 'Flat', '#a0d8ff'),
-                              ('bypass', 'Bypass', '#d6afff')]:
-        if info['mode'] == key:
-            pen.text((x, top+109), label, font=face, anchor='rm', fill=color)
-            x -= int(pen.textlength(label, font=face)) + 30
-            pen.ellipse((x-11, top+98, x+11, top+120), fill=color)
-            x -= 44
-    for badge in ('DPDK', 'DDS', 'Diretta'):
-        if info.get(badge.lower()):
-            face = font(35)
-            w = int(pen.textlength(badge.upper(), font=face)) + 36
-            pen.rounded_rectangle((x-w, top+81, x, top+136), radius=9, outline='#dfdcd3', width=2)
-            pen.text((x-w/2, top+109), badge.upper(), font=face, anchor='mm', fill='#f8f6ef')
-            x -= w+18
+    right, top = canvas.width - 100, canvas.height - 196
+    pen.line((left, top, right, top), fill=(226, 218, 201, 86), width=2)
+    primary = (241, 235, 220)
+    muted = (205, 201, 187)
+    route = '   ·   '.join(filter(None, (info['source'], info['player'])))
+    rate, bits = info['rate'], info['bits']
+    audio = f'{bits} bit   ·   {rate/1000:g} kHz   ·   {round(rate*bits*2/1000):,} kbps PCM'
+    badges = '   '.join(k for k in ('DIRETTA', 'DDS', 'DPDK') if info.get(k.lower()))
+    face = font(48)
+    pen.text((left, top+60), route, font=face, anchor='lm', fill=primary)
+    mode = {'fir': ('Correction', '#80e6a4'), 'flat': ('Flat', '#a0d8ff'),
+            'bypass': ('Bypass', '#d6afff')}.get(info['mode'])
+    if mode:
+        label, color = mode
+        x = right - round(pen.textlength(label, font=face)) - 32
+        pen.ellipse((x-10, top+50, x+10, top+70), fill=color)
+        pen.text((right, top+60), label, font=face, anchor='rm', fill=color)
+    pen.text((left, top+126), audio, font=font(42), anchor='lm', fill=muted)
+    if badges:
+        pen.text((right, top+126), badges, font=font(36), anchor='rm', fill=muted)

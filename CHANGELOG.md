@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21
+
+Set `DSP_STATUS_SOCKET` to the private Unix socket of the optional DSPBridge status coordinator to share instance-zero UPnP status reads. The renderer must use the standard control path. Custom control URLs bypass sharing. Missing, invalid or timed-out responses fall back to direct polling. No playback commands are issued.
+
 ## 2026-12-18
 
 - Align playback information with the music column in a two-line footer. Keep sparse classical titles and artists together and reserve space for movement timing on detailed cards. Run `python -m unittest test_signal_card` to check placement and footer clearance.

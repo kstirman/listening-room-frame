@@ -287,7 +287,35 @@ class Bridge:
         temp.write_text(json.dumps(self.state, indent=2))
         temp.replace(self.state_file)
 
+    def _shared_status(self, action):
+        path = os.getenv('DSP_STATUS_SOCKET')
+        if not path or self.config.get('renderer_control_url') or action not in (
+                'GetTransportInfo', 'GetPositionInfo'):
+            return None
+        target = urlparse(self.config['renderer'])
+        if target.scheme != 'http' or target.path not in ('', '/') or target.username:
+            return None
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(0.8)
+                client.connect(path)
+                client.sendall(f'{target.netloc} {action}\n'.encode('ascii'))
+                with client.makefile('rb') as response:
+                    data = response.read(SOAP_RESPONSE_BYTES + 1)
+            if not data or len(data) > SOAP_RESPONSE_BYTES:
+                return None
+            root = xml_root(data, max_bytes=SOAP_RESPONSE_BYTES, max_depth=32,
+                            max_nodes=10_000, max_text=1_500_000)
+            if root.find(f'{{*}}Body/{{{SERVICE}}}{action}Response') is None:
+                return None
+            return {el.tag.split('}')[-1]: el.text for el in root.iter()}
+        except (OSError, ValueError, SyntaxError, requests.RequestException):
+            return None
+
     def soap(self, action):
+        shared = self._shared_status(action)
+        if shared is not None:
+            return shared
         body = f'<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:{action} xmlns:u="{SERVICE}"><InstanceID>0</InstanceID></u:{action}></s:Body></s:Envelope>'
         url = self.config.get('renderer_control_url') or self.config['renderer'] + '/AVTransport/control'
         response = fetch(

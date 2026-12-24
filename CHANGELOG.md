@@ -2,7 +2,7 @@
 
 ## 2026-12-23
 
-Keep large featured collages dense when several editions share artwork. Retain the existing history limit.
+Fill the full screen without borders or gutters. Keep large featured collages dense when several editions share artwork. Retain the existing history limit.
 
 Add optional paired classical composer headings for background eligibility and refresh remembered music cards after a layout upgrade.
 

@@ -31,11 +31,22 @@ class MusicDesignTests(unittest.TestCase):
             for x, y in ((1800, 640), (2620, 1460)):
                 self.assertGreater(wall.getpixel((x, y))[0], 220)
             self.assertAlmostEqual(wall.getpixel((3500, 1880))[1], 250, delta=4)
-            self.assertLess(max(wall.getpixel((580, 150))), 30)
+            self.assertAlmostEqual(wall.getpixel((580, 150))[1], 30, delta=4)
+            # Outer corners and both sides of every seam contain sleeve pixels.
+            for x in range(7):
+                for y in range(4):
+                    for px in (x*3840//7, (x+1)*3840//7-1):
+                        for py in (y*540, (y+1)*540-1):
+                            red, green, blue = wall.getpixel((px, py))
+                            if x in (3, 4) and y in (1, 2):
+                                self.assertGreater(red, 210)
+                            else:
+                                self.assertLess(red, 12)
+                            self.assertAlmostEqual(blue, 25, delta=8)
         # One missing distinct sleeve must not halve the wall.
         layouts.collage(history[:25], self.root, out, inches=65)
         with Image.open(out) as wall:
-            self.assertLess(max(wall.getpixel((580, 150))), 30)
+            self.assertAlmostEqual(wall.getpixel((580, 150))[1], 30, delta=4)
             self.assertGreater(wall.getpixel((1800, 640))[0], 220)
             self.assertEqual(wall.getpixel((3500, 1880)), wall.getpixel((300, 300)))
             self.assertLess(wall.getpixel((3500, 1880))[0], 10)

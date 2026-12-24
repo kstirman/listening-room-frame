@@ -197,6 +197,17 @@ def _wall_order(count, cells):
     return order
 
 
+def _wall_tile(cover, width, height):
+    """Fill to the cell boundary while keeping the entire sleeve proportional."""
+    art = ImageOps.contain(cover, (width, height), Image.Resampling.LANCZOS)
+    if art.size == (width, height):
+        return art
+    tile = ImageOps.fit(cover, (32, 32)).filter(ImageFilter.GaussianBlur(5))
+    tile = tile.resize((width, height), Image.Resampling.BILINEAR)
+    tile.paste(art, ((width-art.width)//2, (height-art.height)//2))
+    return tile
+
+
 def featured_collage(history, root, output):
     """Keep the active cover unique and fill the large wall with distinct art first."""
     sleeves, samples = [], []
@@ -206,24 +217,22 @@ def featured_collage(history, root, output):
             if any(sum(abs(a-b) for a, b in zip(sample, old)) <= 3*len(sample) for old in samples):
                 continue
             samples.append(sample)
-            side = 1056 if not sleeves else 520
+            side = 1098 if not sleeves else 549
             sleeves.append(ImageOps.contain(cover, (side, side), Image.Resampling.LANCZOS))
         if len(sleeves) == 25:
             break
     if len(sleeves) < 2:
         return False
 
-    canvas = Image.new('RGB', (3840, 2160), (17, 17, 19))
-    columns, rows, side, gap = 7, 4, 520, 16
-    step = side + gap
-    left = (canvas.width - columns*step + gap)//2
-    top = (canvas.height - rows*step + gap)//2
+    canvas = Image.new('RGB', (3840, 2160))
+    columns, rows = 7, 4
     cx, cy = columns//2, 1
-    cells = [(cx, cy, side+step)] + [(x, y, side) for y in range(rows) for x in range(columns)
-                                    if x not in (cx, cx+1) or y not in (cy, cy+1)]
-    for index, (x, y, size) in zip(_wall_order(len(sleeves), cells), cells):
-        art = sleeves[index]
-        canvas.paste(art, (left + x*step + (size-art.width)//2, top + y*step + (size-art.height)//2))
+    cells = [(cx, cy, 2)] + [(x, y, 1) for y in range(rows) for x in range(columns)
+                             if x not in (cx, cx+1) or y not in (cy, cy+1)]
+    for index, (x, y, span) in zip(_wall_order(len(sleeves), cells), cells):
+        left, top = x*canvas.width//columns, y*canvas.height//rows
+        right, bottom = (x+span)*canvas.width//columns, (y+span)*canvas.height//rows
+        canvas.paste(_wall_tile(sleeves[index], right-left, bottom-top), (left, top))
     canvas.save(output, quality=95, subsampling=0)
     return True
 
@@ -239,12 +248,7 @@ def grid_collage(history, root, output, inches, *, featured=True):
         width = (col + 1) * canvas.width // columns - x
         height = (row + 1) * canvas.height // rows - y
         with normalized_cover(Path(root)/entry['cover']) as cover:
-            # Fill the cell behind the complete sleeve with soft matching color.
-            tile = ImageOps.fit(cover, (32, 32)).filter(ImageFilter.GaussianBlur(5))
-            tile = tile.resize((width, height), Image.Resampling.BILINEAR)
-            art = ImageOps.contain(cover, tile.size, Image.Resampling.LANCZOS)
-            tile.paste(art, ((width-art.width)//2, (height-art.height)//2))
-            canvas.paste(tile, (x, y))
+            canvas.paste(_wall_tile(cover, width, height), (x, y))
     canvas.save(output, quality=95, subsampling=0)
 
 

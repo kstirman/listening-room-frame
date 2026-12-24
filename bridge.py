@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -60,6 +61,8 @@ BROWSE_MAX_ITEMS = 10_000
 BROWSE_MAX_PAGES = 20
 CATALOG_RESPONSE_BYTES = 2_000_000
 ARTWORK_RESPONSE_BYTES = 20_000_000
+DSP_AUDIO = re.compile(r'/audio/(?:j([ufn])([ql])-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.wav')
+DSP_MODES = {'u': 'unity', 'f': 'fir', 'n': 'flat'}
 
 
 class MetaParser(HTMLParser):
@@ -150,6 +153,7 @@ class Bridge:
         if source not in ('upnp', 'roon', 'sonos', 'spotify'):
             raise ValueError('Unsupported playback source')
         self._steady = None
+        self._dsp_source = None
         if source == 'upnp':
             if 'upnp_steady_seconds' in config:
                 self._steady = upnp_observer.Cadence(config['upnp_steady_seconds'])
@@ -338,6 +342,7 @@ class Bridge:
             if getattr(self, '_signal', None):
                 self._signal.reset()
             self._upnp.clear()
+            self._dsp_source = None
             if self._steady:
                 self._steady.reset()
             return status, {}
@@ -352,11 +357,64 @@ class Bridge:
                 self._strip = self._signal.read(position, uri)
             except (ValueError, TypeError, OSError):
                 self._strip = None
-        if urlparse(uri).hostname in self.config['local_art_hosts']:
+        # Keep transport telemetry and the media fingerprint tied to the actual WAV.
+        # Only the library-facing metadata should carry the original local file.
+        parsed = urlparse(uri)
+        card = self.config.get('signal_card') or {}
+        mode = card.get('bridges', {}).get(parsed.netloc)
+        if (parsed.path.startswith('/audio/') and (mode in DSP_MODES.values() or
+                (mode is None and parsed.netloc not in card.get('direct', ()) and DSP_AUDIO.fullmatch(parsed.path)))):
+            resource = result.pop('resource', None)
+            uri = self.dsp_local_source(uri, parsed, mode, position, resource, result)
+        else:
+            self._dsp_source = None
+        if uri and urlparse(uri).hostname in self.config['local_art_hosts']:
             result['resource'] = uri
             if not result.get('albumArtURI'):
                 result.update(self.lookup_local(uri))
         return status, result
+
+    def dsp_local_source(self, uri, parsed, mode, position, resource, metadata):
+        """Resolve only an exact current local DSPBridge token on a trusted literal origin."""
+        previous, self._dsp_source = self._dsp_source, None
+        root = self.config.get('library_root')
+        match = DSP_AUDIO.fullmatch(parsed.path)
+        if (not root or mode not in DSP_MODES.values() or not match
+                or (match[1] and DSP_MODES[match[1]] != mode) or match[2] == 'q'
+                or uri != position.get('TrackURI') or (resource and resource != uri)
+                or parsed.hostname not in self.config['local_art_hosts']
+                or metadata.get('album_id') or metadata.get('object_id', '').startswith('qobuz/')
+                or auto_catalog.artwork_edition(metadata.get('albumArtURI'))):
+            return None
+        try:
+            host = ipaddress.IPv4Address(parsed.hostname)
+            origin = f'http://{host}:{parsed.port}'
+            if not parsed.port or uri != origin + parsed.path:
+                return None
+            if previous and previous[0] == uri and time.monotonic() < previous[2]:
+                self._dsp_source = previous
+                return previous[1]
+            # One successful lookup per unchanged link. Back off on expired mappings,
+            # incompatible bridges and transient local failures.
+            self._dsp_source = (uri, None, time.monotonic() + 10)
+            response = fetch(self.session.get, origin + '/local-source/' + parsed.path.split('/')[-1],
+                             trusted_origins=(origin,), timeout=0.25, total_seconds=0.25,
+                             max_bytes=8192)
+            if response.status_code != 200:
+                return None
+            source = response.content.decode('utf-8')
+            local = background_identity.local_url(source)
+            prefix = self.config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/')
+            if (local is None or local.hostname != str(host)
+                    or local.netloc not in self.config['signal_card'].get('direct', ())
+                    or not local.port or source != f'http://{host}:{local.port}{local.path}'
+                    or urlparse(source).path != local.path or not local.path.lower().endswith('.flac')
+                    or not local_composition.target_file(source, root, prefix)):
+                return None
+        except (ValueError, OSError, RuntimeError):
+            return None
+        self._dsp_source = (uri, source, float('inf'))
+        return source
 
     def lookup_local(self, uri):
         # Fallback for controllers that omit artwork from renderer metadata.

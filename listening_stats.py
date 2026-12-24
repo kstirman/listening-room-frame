@@ -253,6 +253,9 @@ class Observer:
             self.was_counted=True
 
     def classify(self,groups):
+        # Missing or invalid position can leave the previous track active.
+        if self.last_sample is None:
+            return
         if self.track_key and self.was_counted and groups and groups!=self.classified:
             self.ledger.classify(self.track_key,groups)
             self.classified=groups

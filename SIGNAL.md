@@ -22,3 +22,25 @@ For direct local stereo playback put unprocessed origins (host:port strings) in 
 For live transport badges set receiver to a three-element array of local IPv4, renderer IPv4 and an unused integer UDP port. Run signal_sender.py with renderer IPv4, display host IPv4 and that same port under the ordinary renderer journal reader account. It follows diretta-renderer journal events. Only a timestamp, truncated digest of the logged URI prefix, format and mode flag cross the network. Prefixes may coincide. This is display telemetry only. Both clocks must agree. The sender expects an 80-character URI log prefix and the tested stereo PCM bypass messages. A negotiated msMode of 4 is treated as DDS for this SDK. No DPDK flag is inferred from a driver or configuration.
 
 If no matching notification arrives, a matching stereo DIDL resource can still populate the format. Events are best effort. Stop clears cached values. A restart during playback can lose the transport badges until the next track. Disable by removing signal_card, restarting the display service and stopping the optional sender. No additional requests go to the renderer.
+
+## Local album identity through DSPBridge
+
+When Frame and DSPBridge run on the same host, Frame can recover the local MinimServer file behind an opaque WAV link. This gives local FLAC tracks the same album, artist eligibility and position-confirmed listening history as direct playback. The signal strip still follows the WAV delivery path. Unity can report its route before the bit depth is known. In that case the PCM format stays blank until matching telemetry arrives.
+
+Use a companion Rust build with `CONFIRM_TRANSPORT=1` and `FRAME_SIGNAL=1`. Configure Frame's `library_root` and `library_resource_prefix` as for direct playback. List each trusted DSPBridge IPv4 endpoint in `signal_card.bridges`, its host in `local_art_hosts`, and the MinimServer **audio** origin on that same host in `signal_card.direct`. A control port alone cannot identify an audio origin. For example, these addresses are for documentation only.
+
+```json
+{
+  "local_art_hosts": ["192.0.2.10"],
+  "library_root": "/srv/music/Library",
+  "library_resource_prefix": "/minimserver/*/Library/",
+  "signal_card": {
+    "bridges": {"192.0.2.10:2001": "unity", "192.0.2.10:2002": "fir"},
+    "direct": ["192.0.2.10:9790"]
+  }
+}
+```
+
+For an exact current local or unmarked token, Frame requests `/local-source/<wav-basename>` from the configured bridge. The response must name a file in the configured library. Frame keeps one successful mapping until the link changes or playback stops. Failed requests back off for ten seconds. Qobuz markers skip this lookup. Missing mappings cannot identify a local album by the shared proxy folder.
+
+This adds no renderer requests, grants no new artwork permissions and does not reconstruct past plays. Existing background, artist and statistics settings still apply. Run `python -m unittest test_dspbridge_source test_listening_stats` for offline checks using synthetic tracks.

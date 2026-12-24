@@ -10,7 +10,7 @@ from PIL import ImageDraw
 import upnp_observer
 
 
-def resource(position, uri):
+def resource(position, uri, *, native_depth=False):
     root = upnp_observer._root(position.get('TrackMetaData'))
     if root is None:
         return
@@ -19,8 +19,12 @@ def resource(position, uri):
             if res.get('nrAudioChannels', '2') != '2':
                 return
             hz, bits = res.get('sampleFrequency', ''), res.get('bitsPerSample', '')
-            if re.fullmatch('[0-9]{4,6}', hz) and bits in ('16', '24', '32'):
-                return int(hz), int(bits)
+            if re.fullmatch('[0-9]{4,6}', hz):
+                if bits in ('16', '24', '32'):
+                    return int(hz), int(bits)
+                if native_depth and 'bitsPerSample' not in res.attrib:
+                    # Unity can learn the delivery depth after queue submission.
+                    return int(hz), None
 
 
 class Signal:
@@ -63,13 +67,13 @@ class Signal:
         self.receive()
         if not uri:
             return
-        key = hashlib.sha256(uri.encode()).digest()
-        if self.key != key:
-            self.key = key
-            self.audio = resource(position, uri)
         url = urlsplit(uri)
         hints = re.fullmatch(r'/audio/j([fn])([ql])-[a-f0-9-]{36}\.wav', url.path)
         mode = self.config.get('bridges', {}).get(url.netloc)
+        key = hashlib.sha256(uri.encode()).digest()
+        if self.key != key:
+            self.key = key
+            self.audio = resource(position, uri, native_depth=mode == 'unity')
         tagged = hints and mode == {'f': 'fir', 'n': 'flat'}[hints[1]]
         # Keep legacy unmarked Unity streams recognizable without guessing the player.
         unity = False

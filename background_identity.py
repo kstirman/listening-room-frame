@@ -26,23 +26,9 @@ def resolve(metadata, details, canonical, *, local_resource=None):
         return 'qobuz:' + aid, (), None
 
     uri = local_resource if local_resource is not None else metadata.get('resource')
-    if not isinstance(uri, str) or not uri or not uri.isprintable():
+    url = local_url(uri)
+    if url is None:
         return EMPTY
-    try:
-        url = urlsplit(uri)
-        if (url.scheme not in ('http', 'https') or not url.hostname or url.port == 0
-                or url.username is not None or url.query or url.fragment
-                or not url.path.startswith('/minimserver/')):
-            return EMPTY
-    except ValueError:
-        return EMPTY
-    parts = url.path.split('/')[2:]
-    if len(parts) < 2:
-        return EMPTY
-    for part in parts:
-        decoded = unquote(ESCAPE.sub(r'%\1', part))
-        if decoded in ('', '.', '..') or '/' in decoded or '\\' in decoded or not decoded.isprintable():
-            return EMPTY
 
     # MinimServer uses *XX escapes while library matches use %XX. Choose
     # the same primary key across transports and retain legacy spellings.
@@ -55,3 +41,25 @@ def resolve(metadata, details, canonical, *, local_resource=None):
         for name in names if isinstance(name, str) and name.strip()
         for path in (star, percent, directory)))
     return (keys[0], keys[1:], uri) if keys else EMPTY
+
+
+def local_url(uri):
+    """Validate MinimServer syntax without treating it as proof of a file or origin."""
+    if not isinstance(uri, str) or not uri or not uri.isprintable():
+        return None
+    try:
+        url = urlsplit(uri)
+        if (url.scheme not in ('http', 'https') or not url.hostname or url.port == 0
+                or url.username is not None or url.query or url.fragment
+                or not url.path.startswith('/minimserver/')):
+            return None
+    except ValueError:
+        return None
+    parts = url.path.split('/')[2:]
+    if len(parts) < 2:
+        return None
+    for part in parts:
+        decoded = unquote(ESCAPE.sub(r'%\1', part))
+        if decoded in ('', '.', '..') or '/' in decoded or '\\' in decoded or not decoded.isprintable():
+            return None
+    return url

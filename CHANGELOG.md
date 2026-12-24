@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+Recover the original local file through [same-host DSPBridge](SIGNAL.md#local-album-identity-through-dspbridge) for album backgrounds and listening statistics. Keep the processing badge when Unity omits bit depth. Prevent missing playback positions from assigning a new artist to the previous play.
+
 Read optional Unity hints for JPLAY and source. Label recognized local sources Local Server. Older unmarked Unity links retain their DSPBridge label.
 
 Add purple Direct and orange ConvoProxy [route badges](SIGNAL.md) from existing media URLs. No renderer changes, extra polling or telemetry required. Unknown formats stay blank.

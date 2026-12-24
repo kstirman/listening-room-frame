@@ -17,6 +17,9 @@ class ListeningStatsTests(TestCase):
             observer.observe('PLAYING', ident, 5, 100, mono=110, wall=1010)
             observer.observe('PLAYING', ident, 10, 100, mono=115, wall=1015)
             observer.classify({'genre': ['Classical']})
+            # A new track without a valid position must not relabel the previous event.
+            observer.observe('PLAYING', ('local', 'another', 'album'), None, 100, mono=116, wall=1016)
+            observer.classify({'genre': ['Jazz']})
             self.assertEqual(ledger.summary(1, now=1020)['plays'], 1)
             fresh = Observer(ledger, min_seconds=10)
             fresh.observe('PLAYING', ident, 10, 100, mono=116, wall=1016)

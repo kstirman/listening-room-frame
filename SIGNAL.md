@@ -44,3 +44,23 @@ Use a companion Rust build with `CONFIRM_TRANSPORT=1` and `FRAME_SIGNAL=1`. Conf
 For an exact current local or unmarked token, Frame requests `/local-source/<wav-basename>` from the configured bridge. The response must name a file in the configured library. Frame keeps one successful mapping until the link changes or playback stops. Failed requests back off for ten seconds. Qobuz markers skip this lookup. Missing mappings cannot identify a local album by the shared proxy folder.
 
 This adds no renderer requests, grants no new artwork permissions and does not reconstruct past plays. Existing background, artist and statistics settings still apply. Run `python -m unittest test_dspbridge_source test_listening_stats` for offline checks using synthetic tracks.
+
+## Audirvāna through DSPBridge
+
+An Audirvāna processing link uses `aux-` for Unity, `afx-` for Correction or `anx-` for Flat. The final `x` means the provider is unknown. Frame shows Audirvāna and the processing mode without guessing whether the stream is local. If a bridge supplies an explicit `l` or `q` marker, the footer can show Local Server or Qobuz. A marker alone cannot authorize a paid background or a local play.
+
+For local matching, add the exact Audirvāna audio listeners to the existing signal card configuration. Use the bridge host's IPv4 address and the audio ports for your installation. Keep these separate from the remote control port and the direct MinimServer origins.
+
+```json
+{
+  "signal_card": {
+    "bridges": {"192.0.2.10:2001": "unity", "192.0.2.10:2002": "fir"},
+    "direct": ["192.0.2.10:9790"],
+    "audirvana": ["192.0.2.10:2005", "192.0.2.10:2006"]
+  }
+}
+```
+
+For a current Audirvāna link the same-host lookup returns only `http://<host>:<port>/audirvana/`. It omits the private media path, file ID and query. Frame requires matching renderer metadata, artwork from that service and a single current library file matching the catalog title, album, artist and duration within one second. A catalog match identifies a recording but cannot prove which provider supplied the audio. Missing artwork, conflicting provider evidence, ambiguous recordings or changed files leave local attribution unavailable. Explicit Qobuz links bypass local matching.
+
+For a verified match Frame keeps the usual play threshold and local track and album keys. It records the observed route as `audirvana`. An unknown-provider marker can reuse a cached background but always blocks paid generation. No extra renderer polling is required. Remove the `audirvana` list to disable this lookup while retaining the display label. Check both routes offline with `python -m unittest test_studio_bridge test_dspbridge_source test_signal_card`.

@@ -2,6 +2,8 @@
 
 ## 2026-12-24
 
+Recognize [Audirvāna processing links](SIGNAL.md#audirvāna-through-dspbridge) and optionally match them to a unique, current local recording for artwork and listening statistics. Unknown providers stay unlabeled.
+
 Add the opt-in idle photo story mix with linked sequences, matched pairs,
 small editorial spreads, calendar comparisons and confirmed-history mosaics.
 Prepare complete groups in the bounded photo queue. Recheck album membership

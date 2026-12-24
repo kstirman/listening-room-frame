@@ -41,7 +41,7 @@ def position(value):
     h, m, s = map(float, value.split(':'))
     return h*3600+m*60+s if h < 24 and m < 60 and s < 60 else None
 
-def identity(metadata, config):
+def identity(metadata, config, *, matched_resource=None):
     obj = metadata.get('object_id', '')
     album = metadata.get('album_id', '')
     match = re.fullmatch(r'qobuz/(?:track/|(?:[\w-]+/)*albums/([a-zA-Z0-9]+)/)([0-9]{1,20})', obj) if isinstance(obj, str) else None
@@ -53,7 +53,9 @@ def identity(metadata, config):
     if not isinstance(resource, str) or not root or not metadata.get('album'):
         return None
     uri = urlparse(resource)
-    if uri.scheme not in ('http','https') or uri.hostname not in config.get('local_art_hosts', ()):
+    # Only a trusted internal catalog match can authorize the synthetic host.
+    matched = resource == matched_resource and uri.netloc == 'local.invalid'
+    if uri.scheme not in ('http','https') or not (matched or uri.hostname in config.get('local_art_hosts', ())):
         return None
     root = Path(root).resolve()
     file = local_composition.target_file(resource, root, config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/'))
@@ -62,7 +64,8 @@ def identity(metadata, config):
         folder = path.parent
         if re.fullmatch(r'(?:CD|Disc|Disk)[ _-]*\d+', folder.name, re.I):
             folder = folder.parent
-        return 'local', path.as_posix(), str(folder)+'\0'+str(metadata['album'])
+        source = 'audirvana' if matched else 'local'
+        return source, path.as_posix(), str(folder)+'\0'+str(metadata['album'])
 
 def _labels(value):
     if isinstance(value,str):
@@ -211,8 +214,11 @@ class Observer:
         mono=time.monotonic() if mono is None else mono
         wall=time.time() if wall is None else wall
         source,track,album=ident
-        track=self.ledger.key('track',source,track)
-        album=self.ledger.key('album',source,album)
+        # A verified catalog recording shares its local keys across routes.
+        # Keep the observed Studio route in play_events without guessing its provider.
+        collection = 'local' if source == 'audirvana' else source
+        track=self.ledger.key('track',collection,track)
+        album=self.ledger.key('album',collection,album)
         if track!=self.track_key:
             self.track_key=track
             self.last_sample=None

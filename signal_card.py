@@ -10,6 +10,10 @@ from PIL import ImageDraw
 import upnp_observer
 
 
+DSP_MODES = {'u': 'unity', 'f': 'fir', 'n': 'flat'}
+DSP_AUDIO = re.compile(r'/audio/(?:(j[ufn][ql]|a[ufn][xlq])-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.wav')
+
+
 def resource(position, uri, *, native_depth=False):
     root = upnp_observer._root(position.get('TrackMetaData'))
     if root is None:
@@ -82,6 +86,10 @@ class Signal:
                                  url.path)
             unity = hints is not None
             tagged = unity and hints[1] == 'u'
+        link = DSP_AUDIO.fullmatch(url.path)
+        marker = link and link[1]
+        studio = (marker and marker.startswith('a') and DSP_MODES[marker[1]] == mode
+                  and uri == f'http://{url.netloc}{url.path}' and url.username is None)
         media = url.scheme in ('http', 'https') and url.username is None and bool(url.path.strip('/'))
         proxy = media and mode == 'convoproxy'
         direct = media and mode is None and url.netloc in self.config.get('direct', [])
@@ -90,25 +98,28 @@ class Signal:
                  or host.endswith('.qbz.audio')
                  or (host.startswith('streaming') and host.endswith('.qobuz.com')))
         qobuz = media and mode is None and qobuz
-        if not (tagged or unity or proxy or direct or qobuz):
+        if not (studio or tagged or unity or proxy or direct or qobuz):
             return
         live = (self.last and time.monotonic() < self.expires
                 and self.last[0] == hashlib.sha256(uri[:80].encode()).hexdigest()[:24])
         fmt = self.last[1:3] if live else self.audio
         # A known media endpoint identifies the route even without format metadata.
         if not fmt or not 8000 <= fmt[0] <= 768000:
-            if not (direct or qobuz or proxy):
+            if not (studio or direct or qobuz or proxy):
                 return
             fmt = (None, None)
         rate, bits = fmt
-        if tagged:
+        if studio:
+            # An opaque Audirvāna stream can carry either local or remote audio.
+            source = {'x': '', 'l': 'Local Server', 'q': 'Qobuz'}[marker[2]]
+        elif tagged:
             source = 'Qobuz' if hints[2] == 'q' else 'Local Server'
         elif unity or proxy:
             source = 'DSPBridge'
         else:
             source = 'Qobuz' if qobuz else 'Local Server'
             mode = 'bypass' if live else 'direct'
-        return {'player': 'JPLAY' if tagged else '',
+        return {'player': 'Audirvāna' if studio else 'JPLAY' if tagged else '',
                 'source': source,
                 'mode': mode,
                 'rate': rate, 'bits': bits, 'diretta': bool(live),

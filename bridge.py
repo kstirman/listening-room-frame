@@ -62,8 +62,6 @@ BROWSE_MAX_ITEMS = 10_000
 BROWSE_MAX_PAGES = 20
 CATALOG_RESPONSE_BYTES = 2_000_000
 ARTWORK_RESPONSE_BYTES = 20_000_000
-DSP_AUDIO = re.compile(r'/audio/(?:j([ufn])([ql])-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.wav')
-DSP_MODES = {'u': 'unity', 'f': 'fir', 'n': 'flat'}
 
 
 class MetaParser(HTMLParser):
@@ -332,6 +330,8 @@ class Bridge:
         return {el.tag.split('}')[-1]: el.text for el in root.iter()}
 
     def playback(self):
+        self._studio_match = None
+        self._studio_unknown = False
         self._media_fingerprint = 'missing'
         self._listening_position = None
         if self.roon or self.sonos or self.spotify:
@@ -363,10 +363,16 @@ class Bridge:
         parsed = urlparse(uri)
         card = self.config.get('signal_card') or {}
         mode = card.get('bridges', {}).get(parsed.netloc)
-        if (parsed.path.startswith('/audio/') and (mode in DSP_MODES.values() or
-                (mode is None and parsed.netloc not in card.get('direct', ()) and DSP_AUDIO.fullmatch(parsed.path)))):
+        unconfigured = mode is None and parsed.netloc not in card.get('direct', ())
+        if (parsed.path.startswith('/audio/') and (mode in signal_card.DSP_MODES.values() or
+                (unconfigured and signal_card.DSP_AUDIO.fullmatch(parsed.path)))):
             resource = result.pop('resource', None)
             uri = self.dsp_local_source(uri, parsed, mode, position, resource, result)
+            if uri and uri.endswith('/audirvana/'):
+                self._studio_match = self.studio_recording(uri, result)
+                if self._studio_match:
+                    result['resource'] = self._studio_match
+                return status, result
         else:
             self._dsp_source = None
         if uri and urlparse(uri).hostname in self.config['local_art_hosts']:
@@ -379,12 +385,16 @@ class Bridge:
         """Resolve only an exact current local DSPBridge token on a trusted literal origin."""
         previous, self._dsp_source = self._dsp_source, None
         root = self.config.get('library_root')
-        match = DSP_AUDIO.fullmatch(parsed.path)
-        if (not root or mode not in DSP_MODES.values() or not match
-                or (match[1] and DSP_MODES[match[1]] != mode) or match[2] == 'q'
+        match = signal_card.DSP_AUDIO.fullmatch(parsed.path)
+        marker = match and match[1]
+        studio = marker and marker.startswith('a')
+        self._studio_unknown = bool(studio and marker[2] == 'x')
+        if (not root or mode not in signal_card.DSP_MODES.values() or not match
+                or (marker and (signal_card.DSP_MODES[marker[1]] != mode or marker[2] == 'q'))
+                or (studio and (resource != uri or not self.config['signal_card'].get('audirvana')))
                 or uri != position.get('TrackURI') or (resource and resource != uri)
                 or parsed.hostname not in self.config['local_art_hosts']
-                or metadata.get('album_id') or metadata.get('object_id', '').startswith('qobuz/')
+                or metadata.get('album_id') or (metadata.get('object_id') or '').lower().startswith('qobuz/')
                 or auto_catalog.artwork_edition(metadata.get('albumArtURI'))):
             return None
         try:
@@ -404,18 +414,47 @@ class Bridge:
             if response.status_code != 200:
                 return None
             source = response.content.decode('utf-8')
-            local = background_identity.local_url(source)
-            prefix = self.config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/')
-            if (local is None or local.hostname != str(host)
-                    or local.netloc not in self.config['signal_card'].get('direct', ())
-                    or not local.port or source != f'http://{host}:{local.port}{local.path}'
-                    or urlparse(source).path != local.path or not local.path.lower().endswith('.flac')
-                    or not local_composition.target_file(source, root, prefix)):
-                return None
+            if studio:
+                # Only the canonical service origin crosses this boundary, never
+                # Studio's original file ID, private path or query string.
+                parsed = urlparse(source)
+                if (not parsed.port or parsed.netloc not in self.config['signal_card']['audirvana']
+                        or source != f'http://{host}:{parsed.port}/audirvana/'):
+                    return None
+            else:
+                local = background_identity.local_url(source)
+                prefix = self.config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/')
+                if (local is None or local.hostname != str(host)
+                        or local.netloc not in self.config['signal_card'].get('direct', ())
+                        or not local.port or source != f'http://{host}:{local.port}{local.path}'
+                        or urlparse(source).path != local.path or not local.path.lower().endswith('.flac')
+                        or not local_composition.target_file(source, root, prefix)):
+                    return None
         except (ValueError, OSError, RuntimeError):
             return None
         self._dsp_source = (uri, source, float('inf'))
         return source
+
+    def studio_recording(self, origin, metadata):
+        """Require corroborating local artwork and one current, matching catalog file."""
+        art = metadata.get('albumArtURI', '')
+        if (not art.startswith(origin) or not re.fullmatch(
+                r'(?!audio(?:[_.-]|$))[a-z0-9][a-z0-9_-]*(?:\.(?:jpe?g|png|webp))?', art[len(origin):], re.I)
+                or re.search(r'qobuz|tidal|spotify|https?://', metadata.get('object_id') or '', re.I)):
+            return None
+        root = self.config['library_root']
+        prefix = self.config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/')
+        try:
+            match, status = self.music_catalog.match_local(metadata, root, prefix)
+            if status == 'local_matched' and match:
+                resource = match[0]
+                local = background_identity.local_url(resource)
+                if (local and local.netloc == 'local.invalid'
+                        and local_composition.target_file(resource, root, prefix)):
+                    return resource
+        except (OSError, RuntimeError, ValueError, sqlite3.Error):
+            LOG.warning('Local recording match unavailable')
+        return None
 
     def lookup_local(self, uri):
         # Fallback for controllers that omit artwork from renderer metadata.
@@ -1581,7 +1620,8 @@ class Bridge:
         identity = None
         if observer is not None:
             try:
-                identity = listening_stats.identity(metadata, self.config)
+                identity = listening_stats.identity(
+                    metadata, self.config, matched_resource=getattr(self, '_studio_match', None))
                 observer.observe(status, identity, getattr(self, '_listening_position', None),
                                  metadata.get('duration_seconds'))
             except (OSError, ValueError, sqlite3.Error) as error:
@@ -1650,14 +1690,16 @@ class Bridge:
                 # A cover can restore a cached image but cannot authorize a purchase.
                 confirmed = identity
                 if backgrounds.paid and observer is None:
-                    confirmed = listening_stats.identity(metadata, self.config)
+                    confirmed = listening_stats.identity(
+                        metadata, self.config, matched_resource=getattr(self, '_studio_match', None))
                 matched = (edition == self._verified_release or
                            (self._matched_resource and resource == self._matched_resource
                             and edition.startswith('local:')))
                 verified = bool(matched or (confirmed and (
                     (confirmed[0] == 'qobuz' and edition == 'qobuz:' + confirmed[2])
                     or (confirmed[0] == 'local' and edition.startswith('local:')))))
-                can_generate = (verified and not withheld and
+                # Matching the library recording does not establish the Studio provider.
+                can_generate = (verified and not withheld and not getattr(self, '_studio_unknown', False) and
                                 info.get('catalog_status') not in ('local_ambiguous', 'ambiguous', 'track_mismatch'))
                 if (matched and can_generate and observer is not None and backgrounds.use_roster):
                     groups = listening_stats.dimensions(metadata, info, roster=True)

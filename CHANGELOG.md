@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+Read optional Unity hints for JPLAY and source. Label recognized local sources Local Server. Older unmarked Unity links retain their DSPBridge label.
+
 Add purple Direct and orange ConvoProxy [route badges](SIGNAL.md) from existing media URLs. No renderer changes, extra polling or telemetry required. Unknown formats stay blank.
 
 Show DSPBridge Unity and stereo PCM format for [explicitly configured Unity endpoints](SIGNAL.md). Leave the player unidentified for opaque media URLs. Existing FIR and Flat marker checks remain in place. No additional renderer polling.

@@ -51,6 +51,17 @@ class Card(unittest.TestCase):
         self.assertIsNone(observer.read(self.metadata(uri + 'x'), uri))
         self.assertIsNone(signal_card.Signal({}).read(self.metadata(uri), uri))
 
+    def test_unity_hints(self):
+        observer = signal_card.Signal({'bridges': {'bridge': 'unity', 'other': 'fir'}})
+        for marker, source in [('juq-', 'Qobuz'), ('jul-', 'Local Server')]:
+            uri = 'http://bridge/audio/' + marker + '12345678-abcd-4000-8000-123456789abc.wav'
+            info = observer.read(self.metadata(uri), uri)
+            self.assertEqual(info, dict(source=source, player='JPLAY', mode='unity', bits=24,
+                                        rate=44100, diretta=False, dds=False))
+            for bad in (uri.replace('bridge', 'other'), uri.replace('abcd', 'xyz'),
+                        uri + '?q', uri.replace('http:', 'ftp:'), uri.replace(marker, 'jfl-')):
+                self.assertIsNone(observer.read(self.metadata(bad), bad))
+
     def test_signal_footer_clearance(self):
         info = dict(player='JPLAY', source='Qobuz', rate=192000, bits=24,
                     mode='fir', diretta=True, dds=True, dpdk=True)
@@ -101,7 +112,7 @@ class Card(unittest.TestCase):
                                        'direct': ['library:5678']})
         for uri, mode, source, rgb in [
                 ('https://streaming-qobuz-sec.akamaized.net/a', 'direct', 'Qobuz', (214, 175, 255)),
-                ('http://library:5678/album.flac', 'direct', 'Local', (214, 175, 255)),
+                ('http://library:5678/album.flac', 'direct', 'Local Server', (214, 175, 255)),
                 ('http://proxy:1234/minimserver/music/a', 'convoproxy', 'DSPBridge', (255, 174, 99))]:
             info = observer.read(self.metadata(uri), uri)
             self.assertEqual((info['mode'], info['source'], info['player']), (mode, source, ''))

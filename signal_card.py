@@ -71,11 +71,13 @@ class Signal:
         hints = re.fullmatch(r'/audio/j([fn])([ql])-[a-f0-9-]{36}\.wav', url.path)
         mode = self.config.get('bridges', {}).get(url.netloc)
         tagged = hints and mode == {'f': 'fir', 'n': 'flat'}[hints[1]]
-        # Unity currently emits an opaque UUID even with FRAME_SIGNAL enabled.
-        # Require a dedicated, configured endpoint and the exact Rust path.
-        unity = (mode == 'unity' and url.scheme == 'http' and not url.query and not url.fragment
-                 and re.fullmatch(r'/audio/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.wav',
-                                  url.path) is not None)
+        # Keep legacy unmarked Unity streams recognizable without guessing the player.
+        unity = False
+        if mode == 'unity' and url.scheme == 'http' and not url.query and not url.fragment:
+            hints = re.fullmatch(r'/audio/(?:j(u)([ql])-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.wav',
+                                 url.path)
+            unity = hints is not None
+            tagged = unity and hints[1] == 'u'
         media = url.scheme in ('http', 'https') and url.username is None and bool(url.path.strip('/'))
         proxy = media and mode == 'convoproxy'
         direct = media and mode is None and url.netloc in self.config.get('direct', [])
@@ -96,11 +98,11 @@ class Signal:
             fmt = (None, None)
         rate, bits = fmt
         if tagged:
-            source = 'Qobuz' if hints[2] == 'q' else 'Local'
+            source = 'Qobuz' if hints[2] == 'q' else 'Local Server'
         elif unity or proxy:
             source = 'DSPBridge'
         else:
-            source = 'Qobuz' if qobuz else 'Local'
+            source = 'Qobuz' if qobuz else 'Local Server'
             mode = 'bypass' if live else 'direct'
         return {'player': 'JPLAY' if tagged else '',
                 'source': source,

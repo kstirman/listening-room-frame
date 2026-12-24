@@ -87,7 +87,7 @@ class Card(unittest.TestCase):
                                                  duration_seconds=135, release_year='1999',
                                                  _signal=info), None)
                     self.assertIsNotNone(card.crop((2250, 630, 3740, 900)).getbbox())
-                    self.assertIsNotNone(card.crop((3500, 1840, 3740, 1930)).getbbox())
+                    self.assertIsNotNone(card.crop((3500, 150, 3740, 250)).getbbox())
                 elif kind == 'classical':
                     layouts.classical(None, details, None)
                 elif kind == 'liner':

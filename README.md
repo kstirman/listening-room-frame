@@ -34,13 +34,15 @@ In this example the tracks are named for planets. *Jupiter* is part four of seve
 
 The bridge needs an ordered group with durations to draw the strip. If the grouping is uncertain, it can still show the current track’s length. See [how works are grouped](#track-duration-and-composition-context).
 
+The standard UPnP card uses a charcoal surround and shows the track above the artist and album. An optional saved landscape uses the same type hierarchy with local shading behind the text. Both reserve space for verified movement, part or excerpt timings and the audio signal. The highlighted segment identifies the current part. Its width represents its share of the total duration, independent of elapsed time. Long sequences add a pointer above the selected segment. A selection of excerpts has its own total.
+
 ### Between records
 
-During playback, a collage can bring back up to 28 recent covers. When playback stops, the bridge can return to the previous artwork after the idle timeout.
+The bridge remembers up to 28 recent albums. On displays configured for 60 inches or larger, the current sleeve occupies four cells, with 24 other covers around it. The renderer compares small color samples to skip visually similar repeats. With 12 to 24 distinct sleeves it uses a smaller arrangement with 11 surrounding covers. Shorter histories, missing current covers and smaller displays retain the regular grid. When playback stops, the bridge can return to the previous artwork after the idle timeout.
 
 ![Twenty-eight original sleeves, including Ravel’s Miroirs with Monet’s Water Lilies and Bach’s Sonatas and Partitas with Harnett’s The Old Violin.](docs/images/recent-albums.jpg)
 
-The app rendered these examples using real compositions, published timings and original sleeve designs made with public-domain art. [Recording and artwork credits](docs/gallery.md) document each pairing. Optional features include [album backgrounds](#optional-album-backgrounds-and-local-listening-counts), [musical connections](MUSICAL-CONTEXT.md) and [idle photos](#idle-photos).
+These earlier gallery examples use real compositions, published timings and original sleeve designs made with public-domain art. [Recording and artwork credits](docs/gallery.md) document each pairing. Optional features include [album backgrounds](#optional-album-backgrounds-and-local-listening-counts), [musical connections](MUSICAL-CONTEXT.md) and [idle photos](#idle-photos).
 
 ## Choose your playback source
 

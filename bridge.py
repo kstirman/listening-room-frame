@@ -1315,12 +1315,20 @@ class Bridge:
             return
         history = self.state['history']
         inches = self.config.get('tv_size_inches')
+        featured = False
+        # A cached replay need not have moved to the front of persisted history.
+        if inches is not None and inches >= 60:
+            active = self.state.get('album')
+            history = sorted(history, key=lambda entry: entry['key'] != active)
+            featured = history[0]['key'] == active
         revision = '|'.join(entry['key'] for entry in history)
         if inches is not None:
-            revision = f'grid-v1:{inches}:' + revision
+            revision = f'grid-v2:{inches}:' + revision
+            if inches >= 60:
+                revision += f':{featured}:' + '|'.join(entry['cover'] for entry in history)
         if self.state.get('collage_revision') != revision or not self.state.get('collage_image'):
             output = self._output('collage.jpg')
-            layouts.collage(history, self.root, output, inches=inches)
+            layouts.collage(history, self.root, output, inches=inches, featured=featured)
             content = upload_art(tv, output)
             old = self.state.get('collage_image')
             if old:

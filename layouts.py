@@ -76,7 +76,7 @@ def palette(cover):
 def sleeve(cover_path):
     """Keep the complete original cover in a fixed, nearly full-height area."""
     with normalized_cover(cover_path) as cover:
-        canvas = Image.new('RGB', (3840, 2160), palette(cover))
+        canvas = Image.new('RGB', (3840, 2160), (25, 25, 27))
         art = ImageOps.contain(cover, (2080, 2080), Image.Resampling.LANCZOS)
         canvas.paste(art, (40+(2080-art.width)//2, 40+(2080-art.height)//2))
     return canvas
@@ -105,6 +105,15 @@ class Column:
             return
         clipped = len(rows) > limit
         rows = rows[:limit]
+        if not clipped and len(rows) > 1 and size >= 62:
+            # Balance the last two lines so a short word does not hang on its own.
+            while ' ' in rows[-2]:
+                left, word = rows[-2].rsplit(' ', 1)
+                right = word+' '+rows[-1]
+                if (self.draw.textlength(right, font=font(size, right)) >
+                        min(self.width, self.draw.textlength(left, font=font(size, left)))):
+                    break
+                rows[-2:] = [left, right]
         if clipped: rows[-1] += '…'
         for row in rows:
             value, face = fit_text(self.draw, row, self.width, size)
@@ -136,15 +145,9 @@ def music_identity(column, album, artist, track=''):
 
 
 def current(cover_path, title, artist, output, recording_year='', date_line='', duration_seconds=None, track_title='', signal=None):
-    canvas = sleeve(cover_path)
-    signal_card.draw(canvas, signal, font)
-    column = Column(canvas, y=480)
-    music_identity(column, title, artist, track_title)
-    column.y, column.bottom = (1640, 1920) if signal else (1840, 2120)
-    column.block(date_line or ('Recorded · '+recording_year if recording_year else ''), 52, (210,205,191), 2)
-    duration = timing.label(duration_seconds)
-    if duration: column.block('Track length '+duration, 52, (210,205,191), 1)
-    canvas.save(output, quality=95)
+    details = dict(display_track=track_title, duration_seconds=duration_seconds,
+                   _signal=signal, date_line=date_line or ('Recorded · '+recording_year if recording_year else ''))
+    music_card(sleeve(cover_path), title, artist, output, details)
 
 
 def spotify(cover_path, metadata, output):
@@ -182,7 +185,41 @@ def collage_grid(count, inches):
     return next((c, r) for c, r in grids if c <= max_columns and c*r <= count)
 
 
-def grid_collage(history, root, output, inches):
+def featured_collage(history, root, output):
+    """Use the newest cover once. Compare the pictures, not release titles or URLs."""
+    sleeves, samples = [], []
+    for entry in history:
+        with normalized_cover(Path(root)/entry['cover']) as cover:
+            sample = cover.resize((16, 16), Image.Resampling.BOX).tobytes()
+            if any(sum(abs(a-b) for a, b in zip(sample, old)) <= 3*len(sample) for old in samples):
+                continue
+            samples.append(sample)
+            side = 1408 if not sleeves else 694
+            sleeves.append(ImageOps.contain(cover, (side, side), Image.Resampling.LANCZOS))
+        if len(sleeves) == 25:
+            break
+    if len(sleeves) < 12:
+        return False
+
+    canvas = Image.new('RGB', (3840, 2160), (17, 17, 19))
+    # Step down by one row when repeated art leaves fewer than 25 pictures.
+    columns, rows, side, gap = (7, 4, 520, 16) if len(sleeves) == 25 else (5, 3, 694, 20)
+    step = side + gap
+    left = (canvas.width - columns*step + gap)//2
+    top = (canvas.height - rows*step + gap)//2
+    cx, cy = columns//2, 1
+    cells = [(cx, cy, side+step)] + [(x, y, side) for y in range(rows) for x in range(columns)
+                                    if x not in (cx, cx+1) or y not in (cy, cy+1)]
+    for art, (x, y, size) in zip(sleeves, cells):
+        art.thumbnail((size, size), Image.Resampling.LANCZOS)
+        canvas.paste(art, (left + x*step + (size-art.width)//2, top + y*step + (size-art.height)//2))
+    canvas.save(output, quality=95, subsampling=0)
+    return True
+
+
+def grid_collage(history, root, output, inches, *, featured=True):
+    if featured and inches >= 60 and len(history) >= 12 and featured_collage(history, root, output):
+        return
     canvas = Image.new('RGB', (3840, 2160))
     columns, rows = collage_grid(len(history), inches)
     for index, entry in enumerate(history[:columns * rows]):
@@ -200,9 +237,9 @@ def grid_collage(history, root, output, inches):
     canvas.save(output, quality=95, subsampling=0)
 
 
-def collage(history, root, output, *, inches=None):
+def collage(history, root, output, *, inches=None, featured=True):
     if inches is not None and history:
-        return grid_collage(history, root, output, inches)
+        return grid_collage(history, root, output, inches, featured=featured)
     canvas = Image.new('RGB', (3840,2160), (24,25,27))
     count = len(history)
     # Square artwork, 7 x 4 at capacity: nearly fills 16:9 without cropping.
@@ -232,54 +269,7 @@ def programme(column, context):
 
 
 def classical(cover_path, details, output):
-    canvas = sleeve(cover_path)
-    context = programme_context.extract(details)
-    signal = details.get('_signal')
-    signal_card.draw(canvas, signal, font)
-    column = Column(canvas, y=160, bottom=1080 if context else 1230)
-    # Keep short titles and their artist together, leaving room for longer programmes.
-    pending = details.get('catalog_status') == 'searching'
-    simple = signal and not context and not pending and not any(details.get(key) for key in (
-        'connections', 'composition_year', 'orchestra', 'conductor', 'soloist'))
-    if signal:
-        column.y = (260 if details.get('composer') or details.get('movement') else 480) if simple else 90
-        column.bottom = 1160 if simple else (950 if context else 1040)
-    muted = (214,210,198)
-    column.block(details.get('composer'), 64, muted, 2)
-    column.block((details.get('display_album') or details.get('work')) if pending else details.get('work'), 92, lines=3)
-    if pending: column.block('Looking up work and credits…', 52, muted, 1)
-    if details.get('composition_year') and not context: column.block('Composed · '+details['composition_year'], 52, muted, 1)
-    column.block(details.get('movement') or (details.get('display_track') if pending else ''), 56, lines=3)
-    if context:
-        column.block('; '.join(filter(None, (details.get('soloist'), details.get('performer'), details.get('conductor'), details.get('orchestra')))), 56, muted, 2)
-    credits = 970 if signal else 1130
-    column.y = column.y + 28 if simple else (credits if context else max(column.y, credits))
-    column.bottom = 1500 if signal else 1690
-    if context:
-        programme(column, context)
-    elif details.get('connections'):
-        connection(column, details)
-    else:
-        if details.get('conductor'): column.block('Conductor · '+details['conductor'], 56, muted, 2)
-        column.block(details.get('orchestra'), 56, muted, 2)
-        artists = '; '.join(filter(None, (details.get('soloist'), details.get('performer'))))
-        if simple and not artists and not details.get('_withheld') and details.get('display_artist') != details.get('composer'):
-            artists = details.get('display_artist')
-        column.block(artists, 56, muted, 2)
-    date = dates.display_line(details, include_composition=False)
-    if signal and not details.get('composition'):
-        duration = timing.label(details.get('duration_seconds'))
-        if duration:
-            column.draw.text((column.x + column.width, 1840), duration, font=font(52),
-                             fill=muted, anchor='rt')
-            column.width -= round(column.draw.textlength(duration, font=font(52))) + 54
-        column.y, column.bottom = 1840, 1930
-        column.block(date, 52, muted, 1)
-    else:
-        column.y, column.bottom = (1520, 1610) if signal else (1710, 1800)
-        column.block(date, 52, muted, 1)
-        track_timing(column.draw, details, column.x, 1620 if signal else 1840, column.width)
-    canvas.save(output, quality=95)
+    music_card(sleeve(cover_path), details.get('display_album'), details.get('display_artist'), output, details)
 
 
 def roon(cover_path, lines, output, duration_seconds=None):
@@ -299,75 +289,152 @@ def track_timing(draw, details, x, y, width):
     """Static duration-proportional bars; no elapsed-time animation."""
     duration = timing.label(details.get('duration_seconds'))
     group = details.get('composition') or {}
-    lengths = group.get('durations', [])
+    lengths = [timing.seconds(v) for v in group.get('durations', [])]
     index = group.get('index', -1)
     valid = (2 <= len(lengths) <= 128 and isinstance(index, int) and
-             0 <= index < len(lengths) and all(timing.seconds(v) for v in lengths))
+             0 <= index < len(lengths) and all(lengths))
     kind = group.get('label') if group.get('label') in {'Part','Excerpt'} else 'Movement'
     heading = ('%s %d of %d' % (kind, index + 1, len(lengths))) if valid else ''
     heading = ' · '.join(filter(None, [heading, duration]))
     if not heading:
         return
-    draw.text((x, y), heading, font=font(56), fill=(225,222,210), anchor='lt')
+    draw.text((x, y), heading, font=font(66), fill=(246,245,243), anchor='lt')
     if not valid:
         return
     gap = min(12, width / (len(lengths)*5))
     usable = width - gap * (len(lengths) - 1)
     total = sum(lengths)
+    # Never call a selection of excerpts the whole work.
+    summary = ('Selected excerpts' if kind == 'Excerpt' else 'Whole work') + ' · ' + timing.label(total)
+    if len(lengths) <= 16 and width >= 1400:
+        available = width - draw.textlength(heading, font=font(66)) - 56
+        if available >= draw.textlength(summary, font=font(48)):
+            draw.text((x+width, y+10), summary, font=font(48), fill=(213,214,216), anchor='rt')
     cursor = x
     for i, length in enumerate(lengths):
         end = cursor + usable * length / total
-        draw.rectangle((cursor, y+80, end, y+95), fill=(237,197,125) if i == index else (105,104,96))
+        draw.rectangle((cursor, y+94, end, y+115), fill=(237,197,125) if i == index else (113,114,117))
+        if i == index and len(lengths) > 16:
+            mid = (cursor+end)/2
+            draw.polygon([(max(x, mid-16), y+78), (min(x+width, mid+16), y+78), (mid, y+94)],
+                         fill=(237,197,125))
         cursor = end + gap
     # Fixed legend cells keep short movements readable without distorting bars.
     if len(lengths) > 16:
-        draw.text((x, y+120), ('Selected excerpts · ' if kind=='Excerpt' else 'Whole work · ')+timing.label(sum(lengths)), font=font(42), fill=(205,201,187), anchor='lt')
+        draw.text((x, y+153), summary, font=font(53), fill=(213,214,216), anchor='lt')
         return
     columns = 4
     for i, length in enumerate(lengths):
         text = f'{i+1}  {timing.label(length)}'
-        draw.text((x+(i%columns)*width/columns, y+115+(i//columns)*50), text,
-                  font=font(42), fill=(237,197,125) if i == index else (205,201,187), anchor='lt')
+        draw.text((x+(i%columns)*width/columns, y+142+(i//columns)*51), text,
+                  font=font(50 if len(lengths) <= 12 else 43), fill=(237,197,125) if i == index else (205,201,187), anchor='lt')
 
 
 def liner(cover_path, title, artist, output, details):
-    """Artwork leads; one sourced connection or a few track credits support it."""
-    canvas = sleeve(cover_path)
-    context = programme_context.extract(details)
+    music_card(sleeve(cover_path), title, artist, output, details)
+
+
+def _split_repeated_work(value):
+    """Collapse an exact nested work heading for display only. Never infer credits."""
+    parts = [part.strip() for part in value.split(':', 3)]
+    if (len(parts) == 4 and all(parts) and len(parts[0]) >= 6 and
+            parts[0] == parts[2] and len(parts[1]) <= 60):
+        return parts[1]+': '+parts[0], parts[3]
+    return value, ''
+
+
+def music_card(canvas, album, artist, output, details, *, landscape=False):
+    """One hierarchy for plain and illustrated cards. Reserve timing and signal first."""
     signal = details.get('_signal')
-    signal_card.draw(canvas, signal, font)
-    column = Column(canvas, y=90 if signal else 180, bottom=(930 if context else 1000) if signal else (1050 if context else 1140))
-    muted = (214,210,198)
     notes = details.get('liner_notes') or {}
-    music_identity(column, title, artist, details.get('display_track'))
-    credits = 960 if signal else 1120
-    column.y = credits if context else max(column.y+50, credits)
-    column.bottom = 1530 if signal else 1700
-    if context:
-        programme(column, context)
-    elif details.get('connections'):
-        connection(column, details)
-    else:
-        if notes.get('personnel'):
-            column.block('ON THIS TRACK', 40, (221,190,135), 1)
-            for person in notes['personnel'][:3]:
-                column.block(person['name']+' · '+person['role'], 56, lines=1, gap=18)
-        if notes.get('note'):
-            column.block(notes['note'], 52, lines=4)
-        for field, lead in [('songwriters','Written by '),('producer','Produced by '),('engineer','Engineering · ')]:
-            if notes.get(field):
-                column.block(lead+notes[field], 46, muted, 2, 12)
-                break
-    column.y, column.bottom = (1550, 1930) if signal else (1740, 2120)
-    if details.get('composition_year') and not context: column.block('Composed · '+details['composition_year'], 52, muted, 1, 12)
-    footer = []
-    if notes.get('recordingDate'): footer.append('Recorded '+notes['recordingDate'])
+    context = programme_context.extract(details)
+    group = details.get('composition')
+    pending = details.get('catalog_status') == 'searching'
+    work = details.get('work')
+    title = (album if pending else work) or details.get('display_track') or album
+    movement = details.get('movement') or (details.get('display_track') if pending else '')
+    if work and not movement and not pending and isinstance(title, str):
+        title, movement = _split_repeated_work(title)
+    composer = details.get('composer')
+    credits = list(dict.fromkeys(details[k] for k in ('soloist', 'performer', 'conductor', 'orchestra')
+                                 if details.get(k)))
+    performers = ' · '.join(credits)
+    if not performers and not details.get('_withheld') and artist != composer:
+        performers = artist
+    muted, white = (201, 202, 206), (250, 250, 250)
+    top = 535 if landscape else 155
+    if landscape and (context or (group and len(title or "") > 42)):
+        top = 320
+    col = Column(canvas, y=top)
+    if landscape:
+        col.x, col.width = 1750, 1950
+    signal_card.draw(canvas, signal, font, left=col.x)
+    end = 1910 if signal else 2070
+    if group:
+        track_timing(col.draw, details, col.x, end-350, col.width)
+        end -= 385
     release = notes.get('originalReleaseDate') or notes.get('releaseDate')
-    if release: footer.append(('Originally released ' if notes.get('originalReleaseDate') else 'Released ')+release)
-    if notes.get('label'): footer.append(notes['label'])
-    column.block(' · '.join(footer) or dates.display_line(details, include_composition=False), 52, muted, 2, 20)
+    date = details.get('date_line') or dates.display_line(details, include_composition=not context)
+    if not work and (notes.get('recordingDate') or release):
+        date = ' · '.join(filter(None, [
+            'Recorded '+notes['recordingDate'] if notes.get('recordingDate') else '',
+            ('Originally released ' if notes.get('originalReleaseDate') else 'Released ')+release if release else '']))
+    caption = '   ·   '.join(filter(None, (date, notes.get('label'))))
+    if caption:
+        foot = Column(canvas, y=end-145, bottom=end)
+        foot.x, foot.width = col.x, col.width
+        foot.block(caption, 54, muted, 2, 0)
+        end -= 170
+
+    # Keep the heading independent of the title length, with a quiet sky above it.
     duration = timing.label(details.get('duration_seconds'))
-    if duration: column.block('Track length · '+duration, 52, muted, 1)
+    width = col.width
+    if duration and not group:
+        face = font(62)
+        col.draw.text((col.x+width, col.y), duration, font=face, anchor='rt', fill=white)
+        col.width -= round(col.draw.textlength(duration, font=face)) + 60
+    col.block(composer or 'NOW PLAYING', 64 if composer else 50, muted, 1, 0)
+    col.width = width
+    rich = bool(context or details.get('connections') or notes.get('note') or notes.get('personnel'))
+    col.bottom = end - (540 if context else 0)
+    if rich:
+        col.y += 55
+    elif landscape:
+        col.y += 85 if movement else 148
+    else:
+        col.y += 150 if movement else 325
+    compact = col.bottom-col.y < 850 or rich or (bool(movement) and len(title or "") > 42)
+    col.block(title, 104 if compact else 134, white, 2 if compact else 3, 30)
+    if movement and movement != title:
+        col.block(movement, 76 if compact else 88, white, 2 if compact else 4, 36)
+    if pending:
+        col.block('Looking up work and credits…', 52, muted, 1)
+    if performers:
+        if work and len(credits) == 2 and not rich and col.bottom-col.y >= 260:
+            for credit in credits:
+                col.block(credit, 62, muted, 2, 12)
+        else:
+            col.block(performers, 62 if work else 84, muted if work else white, 2, 28)
+    if not work and album and title and album.casefold() != title.casefold():
+        col.block(album, 64, muted, 2)
+    col.bottom = end
+    if context:
+        col.y = end-540
+        programme(col, context)
+    elif details.get('connections') and (not notes.get('note') or any(
+            row.get('scope') in ('track', 'recording', 'composition') for row in details['connections'])):
+        connection(col, details)
+    else:
+        col.y += 36
+        if notes.get('note'):
+            col.block(notes['note'], 60, muted, 4)
+        elif notes.get('personnel'):
+            for person in notes['personnel'][:4]:
+                col.block(person['name']+' · '+person['role'], 56, muted, 1, 14)
+        for field, lead in [('songwriters','Written by '), ('producer','Produced by '), ('engineer','Engineering · ')]:
+            if notes.get(field):
+                col.block(lead+notes[field], 54, muted, 2)
+                break
     canvas.save(output, quality=95)
 
 

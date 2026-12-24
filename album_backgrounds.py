@@ -12,7 +12,7 @@ import stat
 import tempfile
 import threading
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps
 import requests
 import artist_roster
 import background_favorites
@@ -258,9 +258,18 @@ class Backgrounds:
 def _prepare(path, cover):
     with Image.open(path) as image:
         canvas = ImageOps.fit(image.convert('RGB'), CARD_SIZE, method=Image.Resampling.LANCZOS)
-    ramp = Image.new('L',(1,CARD_SIZE[1]))
-    ramp.putdata([int(192*min(1,max(0,(y-540)/850))) for y in range(CARD_SIZE[1])])
-    canvas.paste((11,22,20),(0,0,*CARD_SIZE),ramp.resize(canvas.size))
+    # Estimate local highlights once per prepared surface. Feather the shade
+    # from the sleeve edge and leave the upper landscape in view.
+    light = canvas.resize((96, 54)).convert('L').filter(ImageFilter.MaxFilter(5))
+    shade = light.point(lambda v: round(88 + v * .52))
+    down = Image.new('L', (1, 54))
+    across = Image.new('L', (96, 1))
+    down.putdata([round(255 * min(1, y / 12)) for y in range(54)])
+    across.putdata([round(255 * min(1, max(0, (x-24) / 18))) for x in range(96)])
+    mask = ImageChops.multiply(shade, ImageChops.multiply(
+        down.resize(light.size), across.resize(light.size))).filter(ImageFilter.GaussianBlur(1.5))
+    canvas.paste((10, 11, 15), (0, 0, *CARD_SIZE), mask.resize(canvas.size, Image.Resampling.BILINEAR))
+
     with normalized_cover(cover) as src:
         art = ImageOps.contain(src,SLEEVE_SIZE,Image.Resampling.LANCZOS)
     canvas.paste(art,(136+(SLEEVE_SIZE[0]-art.width)//2,(CARD_SIZE[1]-art.height)//2))
@@ -327,29 +336,4 @@ def render(path, cover, title, artist, details, output, layouts, *, cache=None, 
 
 
 def _overlay(canvas, title, artist, details, output, layouts):
-    signal = details.get('_signal')
-    if signal:
-        layouts.signal_card.draw(canvas, signal, layouts.font, left=1750)
-    col = layouts.Column(canvas, y=620 if signal else 890, bottom=1430 if signal else 1790)
-    col.x,col.width=1750,1950
-    work = details.get('work') or title
-    track = details.get('movement') or details.get('display_track')
-    col.block(work,62,(241,216,166),2,20)
-    if track and track != work:
-        col.block(track,96,lines=2,gap=40)
-    notes = details.get('liner_notes') or {}
-    if details.get('programme_context'):
-        layouts.programme(col,details['programme_context'])
-    elif details.get('connections') and (not notes.get('note') or any(
-            r.get('scope') in ('track','recording','composition') for r in details['connections'])):
-        layouts.connection(col,details)
-    elif notes.get('note'):
-        col.block(notes['note'],66,lines=5)
-    elif notes.get('personnel'):
-        col.block(', '.join(p['name']+' ('+p['role']+')' for p in notes['personnel'][:4]),54,lines=3)
-    col.y,col.bottom=(1450,1610) if signal else (1720,1940)
-    credits = list(dict.fromkeys(v for v in (details.get('conductor'),details.get('orchestra'),artist) if v))
-    col.block(' · '.join(credits),49,lines=1,gap=12)
-    col.block(layouts.dates.display_line(details),48,lines=1,gap=10)
-    layouts.track_timing(ImageDraw.Draw(canvas),details,col.x,1620 if signal else 1920,col.width)
-    canvas.save(output, quality=95)
+    layouts.music_card(canvas, title, artist, output, details, landscape=True)

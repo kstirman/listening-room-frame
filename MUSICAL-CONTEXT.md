@@ -1,6 +1,6 @@
 # Artwork and musical connections
 
-All music cards preserve a complete, proportional cover in a 2080-pixel box on the 3840 × 2160 canvas, with a 40-pixel outer margin. Metadata occupies the side area and cannot shrink the artwork. Classical work, movement and relative-duration bars remain alongside it. One sourced connection can appear beside the cover; the listening console retains additional connections, links and full available liner credits.
+Standard music cards preserve a complete, proportional cover in a 2080-pixel box on the 3840 × 2160 canvas, with a 40-pixel outer margin. Illustrated cards fit the complete sleeve into a 1480 by 1600 box to reveal more of the landscape. Metadata occupies the side area and cannot shrink the artwork. Classical work, movement and relative-duration bars remain alongside it. One sourced connection can appear beside the cover; the listening console retains additional connections, links and full available liner credits.
 
 Reviewed connections are private records imported into the existing SQLite music catalog. Add `music_context_file` to a direct UPnP bridge configuration or supply it through the setup API. The file is reread by the catalog's existing background refresh. No web search or model call blocks artwork, and no automatic research job is started.
 

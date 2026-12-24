@@ -122,12 +122,12 @@ def draw(canvas, info, font, *, left=2250):
     pen = ImageDraw.Draw(canvas, 'RGBA')
     right, top = canvas.width - 100, canvas.height - 196
     pen.line((left, top, right, top), fill=(226, 218, 201, 86), width=2)
-    primary = (241, 235, 220)
-    muted = (205, 201, 187)
+    primary = (242, 242, 244)
+    muted = (201, 202, 206)
     route = '   ·   '.join(filter(None, (info['source'], info['player'])))
     rate, bits = info['rate'], info['bits']
     badges = '   '.join(k for k in ('DIRETTA', 'DDS', 'DPDK') if info.get(k.lower()))
-    face = font(48)
+    face = font(56)
     pen.text((left, top+60), route, font=face, anchor='lm', fill=primary)
     mode = {'unity': ('Unity', '#a0d8ff'), 'fir': ('Correction', '#80e6a4'), 'flat': ('Flat', '#a0d8ff'),
             'convoproxy': ('ConvoProxy', '#ffae63'), 'direct': ('Direct', '#d6afff'),
@@ -139,6 +139,10 @@ def draw(canvas, info, font, *, left=2250):
         pen.text((right, top+60), label, font=face, anchor='rm', fill=color)
     if rate and bits:
         audio = f'{bits} bit   ·   {rate/1000:g} kHz   ·   {round(rate*bits*2/1000):,} kbps PCM'
-        pen.text((left, top+126), audio, font=font(42), anchor='lm', fill=muted)
+        space = right-left - (pen.textlength(badges, font=font(40))+45 if badges else 0)
+        size = 52
+        while size > 34 and pen.textlength(audio, font=font(size)) > space:
+            size -= 2
+        pen.text((left, top+122), audio, font=font(size), anchor='lm', fill=muted)
     if badges:
-        pen.text((right, top+126), badges, font=font(36), anchor='rm', fill=muted)
+        pen.text((right, top+122), badges, font=font(40), anchor='rm', fill=muted)

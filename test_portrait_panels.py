@@ -42,10 +42,45 @@ class PanelTests(unittest.TestCase):
         row={'date':'2011-10-18','date_source':'EXIF','location':'Example','location_source':'Review'}
         self.assertEqual(idle_photos.caption(row,today),'On this day 15 years ago  ·  October 18, 2011  ·  Example')
         row['date']='2011-10-19'
-        self.assertEqual(idle_photos.caption(row,today),'October 19, 2011  ·  14 years ago  ·  Example')
+        self.assertEqual(idle_photos.caption(row,today),'October 19, 2011  ·  Example')
         row['date']='2027-10-18'
         self.assertNotIn('ago',idle_photos.caption(row,today))
         row['date']='2025-10-18'
         self.assertIn('On this day 1 year ago',idle_photos.caption(row,today))
         row.pop('date_source')
         self.assertEqual(idle_photos.caption(row,today),'Example')
+
+    def test_pair_crop_limit_and_caption_alignment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'portrait.png'
+            target = Path(folder) / 'result.png'
+            for width, edge in [(300, 255), (225, 12)]:
+                Image.new('RGB', (width, 400), 'white').save(path)
+                layouts.photo_panels([{'path': path}, {'path': path}], target)
+                with Image.open(target) as image:
+                    self.assertEqual(image.getpixel((0, 100))[0], edge)
+                    self.assertEqual(image.getpixel((3839, 100))[0], edge)
+                    self.assertEqual(image.getpixel((1920, 100))[0], 12)
+            Image.new('RGB', (300, 400), 'black').save(path)
+            layouts.photo_panels([{'path': path, 'caption': 'May 1, 2001'},
+                                  {'path': path, 'caption': 'May 1, 2001  ·  City'}], target)
+            with Image.open(target) as image:
+                left = image.crop((0, 1800, 1200, 2000))
+                right = image.crop((1928, 1800, 3128, 2000))
+                self.assertTrue(left.getbbox())
+                self.assertEqual(left.tobytes(), right.tobytes())
+
+    def test_calendar_uses_space_for_photos_and_dates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            photos = []
+            for i, size in enumerate([(3,4),(3,4),(16,9),(4,3),(4,3),(3,4)]):
+                path = root / f'{i}.png'
+                Image.new('RGB', size, 'red').save(path)
+                photos.append({'path': path, 'date': f'200{i}-05-01'})
+            target = root / 'timeline.png'
+            layouts.photo_montage(photos, {'title': 'Example'}, target, 'timeline')
+            with Image.open(target) as image:
+                self.assertGreater(image.getpixel((300, 300))[0], 240)
+                self.assertGreater(image.getpixel((3500, 1950))[0], 240)
+                self.assertGreater(image.crop((200, 2040, 690, 2136)).getextrema()[1][1], 190)

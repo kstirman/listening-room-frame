@@ -540,7 +540,7 @@ Keep the playlist and images in a private directory outside this repository. Con
 }
 ```
 
-The manifest contains `photos: [{"file": "images/example.jpg", "date": "2001-01-01", "date_source": "EXIF DateTimeOriginal", "location": "Example city", "location_source": "Reviewed photo information"}]`. Paths must remain inside its directory. Dates and places without provenance are omitted. Images honor EXIF orientation and render at 3840×2160; landscape images fill the screen with a centered crop, while portraits retain their full composition over a blurred background. Unknown dates/places are never guessed. No automatic historical chart captions are generated.
+The manifest contains `photos: [{"file": "images/example.jpg", "date": "2001-01-01", "date_source": "EXIF DateTimeOriginal", "location": "Example city", "location_source": "Reviewed photo information"}]`. Paths must remain inside its directory. Dates and places without provenance are omitted. Images honor EXIF orientation and render at 3840×2160; landscape images fill the screen with a centered crop, while portraits retain their full composition against a dark surround. Unknown dates/places are never guessed. No automatic historical chart captions are generated.
 
 For a Google Photos shared album, save the shared link in a private text file, then explicitly import it:
 
@@ -628,7 +628,7 @@ The index retains content identifiers across refreshes. Exclusions apply before 
 This matches exact Google content identities; edited copies with different identities and omissions from the selected exclusion collection are not automatically recognized. Any future personal-photo collage must use the same eligibility check.
 
 
-Portrait photo rotation groups two or three eligible prepared portraits side by side, choosing proportions that use the most screen area without cropping. Each panel has its own sourced caption. Single portraits use a plain dark surround; landscapes retain the full-screen layout. Companion photos are counted in recent history only after successful TV selection. Grouping uses the existing queue and performs no additional downloads. `idle_photo_interval_seconds` supports a20second minimum; the pause grace and music-artwork schedule are independent. This layout is separate from a rolling-history photo collage.
+Portrait photo rotation groups two or three eligible prepared portraits side by side, using equal full-height halves when both photos can retain at least 84% of their area. Other groups keep their original proportions. Lower-left captions share a baseline and use a serif heading when available. Relative dates appear only on anniversaries. Calendar timelines place the year and, where space permits, month and day under each picture. They omit the footer and allow up to 10% vertical trim. Single portraits use a plain dark surround; landscapes retain the full-screen layout. Companion photos are counted in recent history only after successful TV selection. Grouping uses the existing queue and performs no additional downloads. `idle_photo_interval_seconds` supports a20second minimum; the pause grace and music-artwork schedule are independent. This layout is separate from a rolling-history photo collage.
 
 Photo captions retain the verified date and available location, adding completed years elapsed. “On this day” is used only for a matching month/day in a prior year, using the display server’s local calendar date. Future dates receive no elapsed-time claim.
 

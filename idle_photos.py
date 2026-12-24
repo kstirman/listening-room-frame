@@ -27,8 +27,6 @@ def caption(row, today=None):
                 parts.extend(['On this day ' + relative, exact])
             else:
                 parts.append(exact)
-                if years > 0:
-                    parts.append(relative)
         except (ValueError, TypeError):
             pass
     if row.get('location_source') and clean(row.get('location')):

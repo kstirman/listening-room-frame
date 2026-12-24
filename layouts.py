@@ -1,4 +1,5 @@
 """Static 4K artwork layouts for the listening-room display."""
+from datetime import date
 import math
 import re
 import threading
@@ -453,8 +454,39 @@ def music_card(canvas, album, artist, output, details, *, landscape=False):
     canvas.save(output, quality=95)
 
 
+def _photo_caption(picture, caption, inset, size, rows=None):
+    """Keep the first line on a shared baseline even with optional place names."""
+    lines = [part.strip() for part in caption.split('  ·  ') if part.strip()][:3]
+    if not lines:
+        return
+    width, height = picture.size
+    inset = min(inset, width // 8)
+    available = width - 2 * inset
+    step = size + 12
+    baseline = height - 92 - ((rows or len(lines)) - 1) * step
+    depth = min(height, height - baseline + size + 240)
+    mask = Image.linear_gradient('L').resize((1, depth)).point(lambda n: n * .82)
+    picture.paste((0, 0, 0), (0, height-depth, width, height), mask.resize((width, depth)))
+    draw = ImageDraw.Draw(picture)
+    for i, line in enumerate(lines):
+        text, face = fit_text(draw, line, available, 58 if i else size)
+        if not i and not _CJK.search(text):
+            for path in ('/System/Library/Fonts/Supplemental/Georgia.ttf',
+                         '/usr/share/fonts/TTF/DejaVuSerif.ttf',
+                         '/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf'):
+                try:
+                    serif = ImageFont.truetype(path, face.size)
+                except OSError:
+                    continue
+                if draw.textlength(text, font=serif) <= available:
+                    face = serif
+                break
+        draw.text((inset, baseline + i * step), text, font=face, anchor='ls',
+                  fill=(255, 250, 240), stroke_width=1, stroke_fill=(30, 28, 26))
+
+
 def photo(path, caption, output):
-    """Fill the screen and place a readable caption over a local dark scrim."""
+    """Anchor the caption in the lower left over a feathered gradient."""
     with Image.open(path) as original:
         picture = ImageOps.exif_transpose(original).convert('RGB')
     canvas = ImageOps.fit(picture, (3840, 2160), Image.Resampling.LANCZOS)
@@ -462,35 +494,12 @@ def photo(path, caption, output):
         canvas = Image.new('RGB', (3840, 2160), (12, 12, 12))
         art = ImageOps.contain(picture, canvas.size, Image.Resampling.LANCZOS)
         canvas.paste(art, ((3840-art.width)//2, (2160-art.height)//2))
-    if caption:
-        lines = [part.strip() for part in caption.split('  ·  ') if part.strip()][:3] or ['']
-        draw = ImageDraw.Draw(canvas)
-        fitted = [fit_text(draw, line, 2400, 78 if n == 0 else 68)
-                  for n, line in enumerate(lines)]
-        height = 105 * len(fitted) + 200
-        # Feathered local shading: no opaque caption box or border around the photo.
-        shade = Image.new('RGBA', (3840, 2160), (0, 0, 0, 0))
-        mask = Image.new('L', (384, 216), 0)
-        pixels = mask.load()
-        top = 216 - height/10
-        left = max(0, (3840-max(draw.textlength(t,font=f) for t,f in fitted)-250)/10)
-        for y in range(max(0, int(top)), 216):
-            vertical = min(1, (y-top)/12)
-            for x in range(max(0, int(left)), 384):
-                pixels[x,y] = round(180 * vertical * min(1, (x-left)/20))
-        shade.putalpha(mask.resize(canvas.size, Image.Resampling.BILINEAR))
-        canvas = Image.alpha_composite(canvas.convert('RGBA'), shade).convert('RGB')
-        draw = ImageDraw.Draw(canvas)
-        y = 2160 - 115 - 105 * len(fitted)
-        for text, face in fitted:
-            draw.text((3720, y), text, font=face, fill='white', anchor='rt',
-                      stroke_width=1, stroke_fill=(25,25,25))
-            y += 105
+    _photo_caption(canvas, caption, 116, 98)
     canvas.save(output, quality=95)
 
 
 def photo_panels(photos, output):
-    """Two or three uncropped portraits, each with its own sourced caption."""
+    """Two or three portraits, each with its own sourced caption."""
     if not 2 <= len(photos) <= 3:
         raise ValueError('Portrait panels require two or three photos')
     pictures = []
@@ -501,30 +510,20 @@ def photo_panels(photos, output):
     available = 3840 - gap * (len(pictures) - 1)
     height = min(2160, int(available / sum(p.width / p.height for p in pictures)))
     widths = [round(height * p.width / p.height) for p in pictures]
+    # A 3:4 pair can fill the display. Keep tall or mismatched pairs intact.
+    if len(pictures) == 2 and all(
+            .84 <= (p.width / p.height) / (1912 / 2160) <= 1 / .84 for p in pictures):
+        widths, height = [1912, 1912], 2160
     canvas = Image.new('RGB', (3840, 2160), (12, 12, 12))
     x = (3840 - sum(widths) - gap * (len(pictures) - 1)) // 2
     y = (2160 - height) // 2
-    for row, picture, width in zip(photos, pictures, widths):
-        panel = picture.resize((width, height), Image.Resampling.LANCZOS)
-        lines = [s.strip() for s in row.get('caption', '').split('  ·  ') if s.strip()][:3]
-        if lines:
-            draw = ImageDraw.Draw(panel)
-            fitted = [fit_text(draw, line, max(100, width - 100), 66 if n == 0 else 56)
-                      for n, line in enumerate(lines)]
-            shade_height = min(height, 100 + len(lines) * 90)
-            shade = Image.new('RGBA', panel.size, (0, 0, 0, 0))
-            paint = ImageDraw.Draw(shade)
-            for offset in range(shade_height):
-                paint.line((0, height - shade_height + offset, width, height - shade_height + offset),
-                           fill=(0, 0, 0, round(190 * offset / shade_height)))
-            panel = Image.alpha_composite(panel.convert('RGBA'), shade).convert('RGB')
-            draw = ImageDraw.Draw(panel)
-            baseline = height - 60 - len(lines) * 90
-            for text, face in fitted:
-                draw.text((width - 50, baseline), text, font=face, fill='white', anchor='rt',
-                          stroke_width=1, stroke_fill=(25, 25, 25))
-                baseline += 90
-        canvas.paste(panel, (x, y)); x += width + gap
+    captions = [row.get('caption', '') for row in photos]
+    rows = min(3, max(len(c.split('  ·  ')) for c in captions))
+    for caption, picture, width in zip(captions, pictures, widths):
+        panel = ImageOps.fit(picture, (width, height), Image.Resampling.LANCZOS)
+        _photo_caption(panel, caption, 90, 88, rows)
+        canvas.paste(panel, (x, y))
+        x += width + gap
     canvas.save(output, quality=95)
 
 
@@ -589,13 +588,33 @@ def photo_mosaic(photos, recipe, output):
     canvas.save(output,quality=93)
 
 
+def _timeline_label(draw, x, y, width, value):
+    try:
+        day = date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return
+    year = day.isoformat()[:4]
+    detail = day.strftime('%b ') + str(day.day)
+    face, secondary = font(68), font(50)
+    offset = round(draw.textlength(year, font=face)) + 28
+    if offset + draw.textlength(detail, font=secondary) <= width:
+        draw.text((x+offset, y), detail, font=secondary, fill='#c1bdb4', anchor='ls')
+    else:
+        year, face = fit_text(draw, year, width, 68)
+    if draw.textlength(year, font=face) <= width:
+        draw.text((x, y), year, font=face, fill='#fffaf0', anchor='ls')
+
+
 def photo_montage(photos, recipe, output, layout='gallery'):
     """Recent photographs with an explicit connection and a full-bleed mosaic."""
     if not 2<=len(photos)<=28:raise ValueError('Montage needs 2–28 photos')
     if layout=='mosaic':return photo_mosaic(photos,recipe,output)
     canvas=Image.new('RGB',(3840,2160),(17,20,23));draw=ImageDraw.Draw(canvas)
     from functools import lru_cache
-    count=len(photos);gap=16;top=24;bottom=1850;ratios=[]
+    timeline = layout == 'timeline'
+    gap, top, bottom, band = (20, 36, 2136, 112) if timeline else (16, 24, 1850, 48)
+    count = len(photos)
+    ratios = []
     for row in photos:
         with Image.open(row['path']) as image:
             w,h=image.size
@@ -611,23 +630,34 @@ def photo_montage(photos, recipe, output, layout='gallery'):
             pos=0;heights=[]
             for size in sizes:
                 heights.append((3840-gap*(size+1))/sum(ratios[pos:pos+size]));pos+=size
-            scale=min(1,(bottom-top-nr*48-gap*(nr-1))/sum(heights))
+            scale=min(1,(bottom-top-nr*band-gap*(nr-1))/sum(heights))
             area=sum((3840-gap*(n+1))*h*scale*scale for n,h in zip(sizes,heights))
             score=area-0.15*(max(heights)-min(heights))*scale*3840
             if best is None or score>best[0]:best=(score,sizes,heights,scale)
     if best is None:raise ValueError('Unsupported montage size')
-    _,sizes,heights,scale=best;y=top+(bottom-top-sum(int(h*scale)+48 for h in heights)-gap*(len(sizes)-1))//2;pos=0
+    _,sizes,heights,scale=best;y=top+(bottom-top-sum(int(h*scale)+band for h in heights)-gap*(len(sizes)-1))//2;pos=0
     for count,height in zip(sizes,heights):
         height=max(1,int(height*scale));widths=[int(ratios[i]*height) for i in range(pos,pos+count)]
+        if timeline:
+            # Expand justified rows toward the edges with at most 10% vertical trim.
+            growth = min(1 / .9, (3840-gap*(count+1)) / sum(widths))
+            widths = [max(1, int(w * growth)) for w in widths]
         x=(3840-sum(widths)-gap*(count-1))//2
         for row,width in zip(photos[pos:pos+count],widths):
             with Image.open(row['path']) as image:
                 image=ImageOps.exif_transpose(image).convert('RGB')
-                canvas.paste(image.resize((width,height),Image.Resampling.LANCZOS),(x,y))
+                tile = (ImageOps.fit(image, (width, height), Image.Resampling.LANCZOS)
+                        if timeline else image.resize((width, height), Image.Resampling.LANCZOS))
+                canvas.paste(tile, (x, y))
             label=row.get('date','')
-            if label:draw.text((x+width//2,y+height+8),label,font=font(28),fill=(183,186,188),anchor='mt')
+            if timeline:
+                _timeline_label(draw, x, y + height + 72, width, label)
+            elif label:draw.text((x+width//2,y+height+8),label,font=font(28),fill=(183,186,188),anchor='mt')
             x+=width+gap
-        pos+=count;y+=height+48+gap
+        pos+=count;y+=height+band+gap
+    if timeline:
+        canvas.save(output, quality=93)
+        return
     title,tf=fit_text(draw,recipe.get('title','Photographs together'),3680,76)
     explanation,ef=fit_text(draw,recipe.get('explanation',''),3680,46)
     draw.text((3760,1900),title,font=tf,fill=(247,241,226),anchor='rt')

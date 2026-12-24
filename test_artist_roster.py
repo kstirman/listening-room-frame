@@ -97,3 +97,38 @@ class ArtistRosterTests(TestCase):
         self.assertFalse(self.path.exists())
         self.assertEqual(ar.status(self.root)['last_success'], due)
         self.assertEqual(ar.status(self.root)['artists'], 2)
+
+
+class ComposerHeadingTests(TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        ar.seed(self.root, ['Alex Example', 'Other Writer', 'Ensemble'],
+                [('composer', 'Example', 'Alex Example'), ('composer', 'Writer', 'Other Writer')])
+        self.metadata = dict(album='Alex Example : Collection', title='Work: Example: Work: Prelude',
+                             genre='Opera')
+        self.groups = dict(artist=['Unlisted'], composer=[])
+
+    def test_pair_resolves_canonical_name_and_alias_without_changing_stats(self):
+        miss = ar.LastMiss()
+        for name, expected in [('Writer', False), ('Example', True)]:
+            data = dict(self.metadata, title=name+': Work')
+            match = ar.background_groups(data, {}, self.groups)
+            self.assertEqual(ar.matches(self.root, match, miss=miss), expected)
+        self.assertTrue(ar.matches(self.root, ar.background_groups(self.metadata, {}, self.groups)))
+        self.assertEqual(self.groups, dict(artist=['Unlisted'], composer=[]))
+        self.assertNotIn('composer', self.metadata)
+        ar.exclude(self.root, 'Alex Example')
+        self.assertFalse(ar.matches(self.root, match))
+
+    def test_unknowns_ambiguity_and_existing_credits_fail_closed(self):
+        for change in (dict(album='Example'), dict(title='Work: Prelude'), dict(genre='Jazz'),
+                       dict(title='Writer: Work'), dict(composer='Other'), dict(title=''),
+                       dict(title='Alex Example : Collection'), dict(album='Ensemble: One', title='Ensemble: Two'),
+                       dict(title='Example: https://example.org'), dict(title='Work: Example: Different: Song')):
+            result = ar.background_groups(dict(self.metadata, **change), {}, self.groups)
+            self.assertFalse(ar.matches(self.root, result), change)
+        for info in (dict(_withheld=['composer']), dict(catalog_status='track_mismatch'),
+                     dict(composer='Other'), dict(display_album='Another album')):
+            self.assertIs(ar.background_groups(self.metadata, info, self.groups), self.groups)

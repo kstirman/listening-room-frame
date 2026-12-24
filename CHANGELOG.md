@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+Add optional paired classical composer headings for background eligibility and refresh remembered music cards after a layout upgrade.
+
 Unify plain and illustrated UPnP cards, adapt text shading to the saved landscape and enlarge signal details. Highlight the current movement or part within the whole work. Feature the active sleeve in large display collages and compare cover art locally to reduce repeats. Playback, history retention, refresh intervals and image generation settings are unchanged.
 
 Recover the original local file through [same-host DSPBridge](SIGNAL.md#local-album-identity-through-dspbridge) for album backgrounds and listening statistics. Keep the processing badge when Unity omits bit depth. Prevent missing playback positions from assigning a new artist to the previous play.

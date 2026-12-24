@@ -1610,6 +1610,8 @@ class Bridge:
         if getattr(self, '_strip', None):
             details = dict(details or {}, _signal=self._strip)
         display_key = album + ':' + json.dumps(details, sort_keys=True, ensure_ascii=False)
+        if details:
+            display_key += ':music-v2'
         self._playing_background = None
         backgrounds = getattr(self, 'backgrounds', None)
         if (backgrounds is not None
@@ -1632,6 +1634,9 @@ class Bridge:
                                 info.get('catalog_status') not in ('local_ambiguous', 'ambiguous', 'track_mismatch'))
                 if (matched and can_generate and observer is not None and backgrounds.use_roster):
                     groups = listening_stats.dimensions(metadata, info, roster=True)
+                if (can_generate and observer is not None and backgrounds.use_roster
+                        and self.config.get('album_background_composer_headings') is True):
+                    groups = artist_roster.background_groups(metadata, info, groups)
                 self._playing_background = backgrounds.lookup(
                     edition, info.get('display_album') or metadata.get('album'),
                     info.get('display_artist') or metadata.get('albumArtist') or metadata.get('artist'),

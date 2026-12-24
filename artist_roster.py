@@ -115,7 +115,7 @@ class LastMiss:
     @staticmethod
     def snapshot(path, groups):
         credits = []
-        for role in ROLES:
+        for role in (*ROLES, "_composer_heads"):
             labels = groups.get(role, ())
             if (not isinstance(labels, (list, tuple)) or len(labels) > 24
                     or any(not isinstance(s, str) or len(s) > 200 for s in labels)):
@@ -138,8 +138,51 @@ class LastMiss:
                 info.st_mtime_ns, info.st_ctime_ns)
 
 
+def background_groups(metadata, details, groups):
+    """Supplement artwork eligibility only, keeping inferred names out of credits."""
+    if (not groups or groups.get('composer') or details.get('composer') or metadata.get('composer')
+            or details.get('_withheld') or details.get('catalog_status') in
+            ('ambiguous', 'local_ambiguous', 'track_mismatch', 'searching')):
+        return groups
+    genre = metadata.get('genre')
+    if not isinstance(genre, str) or genre.strip().casefold() not in {
+            'classical', 'classique', 'opera', 'oper', 'orchestral', 'symphony', 'chamber music'}:
+        return groups
+    album, title = metadata.get('album'), metadata.get('title')
+    if any(not isinstance(v, str) or len(v) > 1024 or not v.isprintable()
+           or '://' in v or ':' not in v for v in (album, title)):
+        return groups
+    if details.get('display_album') and details['display_album'] != album:
+        return groups
+    name, _, release = album.partition(':')
+    parts = [part.strip() for part in title.split(':', 3)]
+    if not release.strip() or not all(parts) or album.strip().casefold() == title.strip().casefold():
+        return groups
+    # Some players prepend the work again before the composer and work.
+    track_name = parts[1] if len(parts) == 4 and parts[0] == parts[2] else parts[0]
+    heads = (_key(name), _key(track_name))
+    if not all(heads):
+        return groups
+    return dict(groups, _composer_heads=heads)
+
+
+def _same_composer(db, heads):
+    """Both headings must resolve uniquely through active composer aliases."""
+    if not isinstance(heads, tuple) or len(heads) != 2:
+        return False
+    resolved = []
+    for name in heads:
+        rows = db.execute("""SELECT DISTINCT a.key FROM artists a
+            JOIN aliases c ON c.artist=a.key AND c.role='composer'
+            WHERE a.excluded_at IS NULL AND (a.key=? OR c.alias=?)""", (name, name)).fetchall()
+        if len(rows) != 1:
+            return False
+        resolved.append(rows[0][0])
+    return resolved[0] == resolved[1]
+
+
 def matches(root, groups, *, miss=None):
-    """Only typed credits can qualify. A missing or busy roster grants nothing."""
+    """Match credits or opt-in paired headings. A missing or busy roster grants nothing."""
     if not isinstance(groups, dict):
         return False
     try:
@@ -152,6 +195,10 @@ def matches(root, groups, *, miss=None):
         queried = False
         with closing(_open(path)) as db:
             db.execute('PRAGMA busy_timeout=0')
+            if groups.get('_composer_heads'):
+                queried = True
+                if _same_composer(db, groups['_composer_heads']):
+                    return True
             for role in ROLES:
                 labels = groups.get(role)
                 if not isinstance(labels, (list, tuple)):

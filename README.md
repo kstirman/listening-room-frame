@@ -854,5 +854,13 @@ Setting `album_background_use_artist_roster` to `true` **also authorizes
 future paid backgrounds** for eligible credits during recognized playback
 when statistics, backgrounds and paid generation are enabled and a key is
 present. It defaults to false. A missing or locked roster grants no approval.
+An additional option, `"album_background_composer_headings": true`, lets the
+background worker use paired classical album and track headings only when
+composer credits are missing. This can authorize paid artwork. Both prefixes
+must resolve to the same active composer through the private composer alias
+table. A repeated work heading around a composer prefix is supported. A single
+title, loose name match or unconfirmed edition cannot qualify. The option is
+off by default and never writes inferred credits into the library or statistics.
+
 Explicitly approved editions remain independent. Turning off refresh alone
 leaves the stored list available. Disable paid generation to stop new requests.

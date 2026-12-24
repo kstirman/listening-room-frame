@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 
 import album_backgrounds as art
+import artist_roster
 from bridge import Bridge
 
 
@@ -24,6 +25,32 @@ class RecoveryTests(TestCase):
         block = mock.patch('album_backgrounds.fetch', side_effect=AssertionError('Unexpected network'))
         block.start()
         self.addCleanup(block.stop)
+
+    def test_composer_pair_requires_opt_in_and_confirmed_play(self):
+        artist_roster.seed(self.root, ['Alex Example'], [('composer', 'Example', 'Alex Example')])
+        config = dict(self.config, album_background_generation_editions=[],
+                      album_background_use_artist_roster=True, playback_stats_enabled=True)
+        app = Bridge(config, self.root)
+        self.addCleanup(app.session.close)
+        self.addCleanup(app.backgrounds.worker.shutdown)
+        app.television = lambda: None
+        app.listening = mock.Mock()
+        meta = dict(album_id='demo1234', genre='Classical', artist='Ensemble',
+                    album='Example: Works', title='Example: Sonata', object_id='qobuz/track/12')
+        app.playback = lambda: ('PLAYING', meta)
+        app.details = lambda m: dict(display_album=m['album'], work=m['title'])
+        with mock.patch.object(app.backgrounds.worker, 'submit') as submit:
+            app.step()
+            submit.assert_not_called()
+            app.config['album_background_composer_headings'] = True
+            meta.pop('object_id')
+            app.step()
+            submit.assert_not_called()
+            meta['object_id'] = 'qobuz/track/12'
+            app.step()
+            submit.assert_called_once()
+            self.assertNotIn('_composer_heads', app.listening.classify.call_args.args[0])
+            self.assertNotIn('_composer_heads', str(app.state))
 
     def restore(self):
         return art.Backgrounds(self.root, dict(self.config, album_background_archive=str(self.old),

@@ -96,6 +96,34 @@ class Card(unittest.TestCase):
         signal_card.draw(canvas, dict(info, mode='bypass', diretta=True), layouts.font)
         self.assertIsNotNone(canvas.crop((3300, 1980, 3740, 2160)).getbbox())
 
+    def test_media_route_badges(self):
+        observer = signal_card.Signal({'bridges': {'proxy:1234': 'convoproxy'},
+                                       'direct': ['library:5678']})
+        for uri, mode, source, rgb in [
+                ('https://streaming-qobuz-sec.akamaized.net/a', 'direct', 'Qobuz', (214, 175, 255)),
+                ('http://library:5678/album.flac', 'direct', 'Local', (214, 175, 255)),
+                ('http://proxy:1234/minimserver/music/a', 'convoproxy', 'DSPBridge', (255, 174, 99))]:
+            info = observer.read(self.metadata(uri), uri)
+            self.assertEqual((info['mode'], info['source'], info['player']), (mode, source, ''))
+            self.assertFalse(info['diretta'] or info['dds'])
+            self.assertEqual((info['rate'], info['bits']), (44100, 24))
+            canvas = Image.new('RGB', (3840, 2160))
+            signal_card.draw(canvas, info, layouts.font)
+            self.assertIn(rgb, list(canvas.crop((3100, 2000, 3740, 2060)).getdata()))
+
+    def test_route_without_format_and_unknown_endpoints(self):
+        observer = signal_card.Signal({'bridges': {'proxy:1234': 'convoproxy'}})
+        for uri in ['http://proxy:1234/a', 'https://streaming.example.qobuz.com/track']:
+            info = observer.read({}, uri)
+            self.assertEqual((info['rate'], info['bits']), (None, None))
+            canvas = Image.new('RGB', (3840, 2160))
+            signal_card.draw(canvas, info, layouts.font)
+            self.assertIsNotNone(canvas.getbbox())
+            self.assertIsNone(canvas.crop((2250, 2060, 3740, 2160)).getbbox())
+        for uri in ['http://proxy:1235/a', 'http://proxy:1234/', 'ftp://proxy:1234/a',
+                    'https://streaming.qobuz.com.example.org/a', 'http://other/music.flac']:
+            self.assertIsNone(observer.read(self.metadata(uri), uri))
+
     def test_gapless(self):
         e = self.state.event
         e('[DirettaSync] SDK profile after connectWait: msMode=4')
@@ -119,7 +147,7 @@ class Card(unittest.TestCase):
         self.assertEqual(info['player'], '')
         self.observer.sock = None
         self.observer.reset()
-        self.assertFalse(self.observer.read(self.metadata(other), other)['mode'])
+        self.assertEqual(self.observer.read(self.metadata(other), other)['mode'], 'direct')
         e('[DirettaSync] Release()')
         self.assertIsNone(e(fmt))
 

@@ -76,28 +76,35 @@ class Signal:
         unity = (mode == 'unity' and url.scheme == 'http' and not url.query and not url.fragment
                  and re.fullmatch(r'/audio/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.wav',
                                   url.path) is not None)
-        direct = url.netloc in self.config.get('direct', [])
+        media = url.scheme in ('http', 'https') and url.username is None and bool(url.path.strip('/'))
+        proxy = media and mode == 'convoproxy'
+        direct = media and mode is None and url.netloc in self.config.get('direct', [])
         host = url.hostname or ''
         qobuz = (host in ('streaming-qobuz-std.akamaized.net', 'streaming-qobuz-sec.akamaized.net')
                  or host.endswith('.qbz.audio')
                  or (host.startswith('streaming') and host.endswith('.qobuz.com')))
-        if not (tagged or unity or direct or qobuz):
+        qobuz = media and mode is None and qobuz
+        if not (tagged or unity or proxy or direct or qobuz):
             return
         live = (self.last and time.monotonic() < self.expires
                 and self.last[0] == hashlib.sha256(uri[:80].encode()).hexdigest()[:24])
         fmt = self.last[1:3] if live else self.audio
-        if not fmt:
-            return
+        # A known media endpoint identifies the route even without format metadata.
+        if not fmt or not 8000 <= fmt[0] <= 768000:
+            if not (direct or qobuz or proxy):
+                return
+            fmt = (None, None)
         rate, bits = fmt
-        if not 8000 <= rate <= 768000:
-            return
         if tagged:
             source = 'Qobuz' if hints[2] == 'q' else 'Local'
+        elif unity or proxy:
+            source = 'DSPBridge'
         else:
-            source = 'DSPBridge' if unity else ('Qobuz' if qobuz else 'Local')
+            source = 'Qobuz' if qobuz else 'Local'
+            mode = 'bypass' if live else 'direct'
         return {'player': 'JPLAY' if tagged else '',
                 'source': source,
-                'mode': mode if tagged or unity else ('bypass' if live else ''),
+                'mode': mode,
                 'rate': rate, 'bits': bits, 'diretta': bool(live),
                 'dds': bool(live and self.last[3])}
 
@@ -113,17 +120,19 @@ def draw(canvas, info, font, *, left=2250):
     muted = (205, 201, 187)
     route = '   ·   '.join(filter(None, (info['source'], info['player'])))
     rate, bits = info['rate'], info['bits']
-    audio = f'{bits} bit   ·   {rate/1000:g} kHz   ·   {round(rate*bits*2/1000):,} kbps PCM'
     badges = '   '.join(k for k in ('DIRETTA', 'DDS', 'DPDK') if info.get(k.lower()))
     face = font(48)
     pen.text((left, top+60), route, font=face, anchor='lm', fill=primary)
     mode = {'unity': ('Unity', '#a0d8ff'), 'fir': ('Correction', '#80e6a4'), 'flat': ('Flat', '#a0d8ff'),
+            'convoproxy': ('ConvoProxy', '#ffae63'), 'direct': ('Direct', '#d6afff'),
             'bypass': ('Bypass', '#d6afff')}.get(info['mode'])
     if mode:
         label, color = mode
         x = right - round(pen.textlength(label, font=face)) - 32
         pen.ellipse((x-10, top+50, x+10, top+70), fill=color)
         pen.text((right, top+60), label, font=face, anchor='rm', fill=color)
-    pen.text((left, top+126), audio, font=font(42), anchor='lm', fill=muted)
+    if rate and bits:
+        audio = f'{bits} bit   ·   {rate/1000:g} kHz   ·   {round(rate*bits*2/1000):,} kbps PCM'
+        pen.text((left, top+126), audio, font=font(42), anchor='lm', fill=muted)
     if badges:
         pen.text((right, top+126), badges, font=font(36), anchor='rm', fill=muted)

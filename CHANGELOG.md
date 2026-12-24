@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+Keep large featured collages dense when several editions share artwork. Retain the existing history limit.
+
 Add optional paired classical composer headings for background eligibility and refresh remembered music cards after a layout upgrade.
 
 Unify plain and illustrated UPnP cards, adapt text shading to the saved landscape and enlarge signal details. Highlight the current movement or part within the whole work. Feature the active sleeve in large display collages and compare cover art locally to reduce repeats. Playback, history retention, refresh intervals and image generation settings are unchanged.

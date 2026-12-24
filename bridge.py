@@ -1323,7 +1323,7 @@ class Bridge:
             featured = history[0]['key'] == active
         revision = '|'.join(entry['key'] for entry in history)
         if inches is not None:
-            revision = f'grid-v2:{inches}:' + revision
+            revision = f'grid-v3:{inches}:' + revision
             if inches >= 60:
                 revision += f':{featured}:' + '|'.join(entry['cover'] for entry in history)
         if self.state.get('collage_revision') != revision or not self.state.get('collage_image'):

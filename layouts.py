@@ -185,8 +185,20 @@ def collage_grid(count, inches):
     return next((c, r) for c, r in grids if c <= max_columns and c*r <= count)
 
 
+def _wall_order(count, cells):
+    """Place every distinct cover before reusing the least repeated, most distant one."""
+    order = list(range(count))
+    for x, y, _ in cells[count:]:
+        def priority(index):
+            positions = [cells[i] for i, value in enumerate(order) if value == index]
+            distance = min((x-u)**2 + (y-v)**2 for u, v, _ in positions)
+            return -len(positions), distance
+        order.append(max(range(1, count), key=priority))
+    return order
+
+
 def featured_collage(history, root, output):
-    """Use the newest cover once. Compare the pictures, not release titles or URLs."""
+    """Keep the active cover unique and fill the large wall with distinct art first."""
     sleeves, samples = [], []
     for entry in history:
         with normalized_cover(Path(root)/entry['cover']) as cover:
@@ -194,31 +206,30 @@ def featured_collage(history, root, output):
             if any(sum(abs(a-b) for a, b in zip(sample, old)) <= 3*len(sample) for old in samples):
                 continue
             samples.append(sample)
-            side = 1408 if not sleeves else 694
+            side = 1056 if not sleeves else 520
             sleeves.append(ImageOps.contain(cover, (side, side), Image.Resampling.LANCZOS))
         if len(sleeves) == 25:
             break
-    if len(sleeves) < 12:
+    if len(sleeves) < 2:
         return False
 
     canvas = Image.new('RGB', (3840, 2160), (17, 17, 19))
-    # Step down by one row when repeated art leaves fewer than 25 pictures.
-    columns, rows, side, gap = (7, 4, 520, 16) if len(sleeves) == 25 else (5, 3, 694, 20)
+    columns, rows, side, gap = 7, 4, 520, 16
     step = side + gap
     left = (canvas.width - columns*step + gap)//2
     top = (canvas.height - rows*step + gap)//2
     cx, cy = columns//2, 1
     cells = [(cx, cy, side+step)] + [(x, y, side) for y in range(rows) for x in range(columns)
                                     if x not in (cx, cx+1) or y not in (cy, cy+1)]
-    for art, (x, y, size) in zip(sleeves, cells):
-        art.thumbnail((size, size), Image.Resampling.LANCZOS)
+    for index, (x, y, size) in zip(_wall_order(len(sleeves), cells), cells):
+        art = sleeves[index]
         canvas.paste(art, (left + x*step + (size-art.width)//2, top + y*step + (size-art.height)//2))
     canvas.save(output, quality=95, subsampling=0)
     return True
 
 
 def grid_collage(history, root, output, inches, *, featured=True):
-    if featured and inches >= 60 and len(history) >= 12 and featured_collage(history, root, output):
+    if featured and inches >= 60 and len(history) >= 25 and featured_collage(history, root, output):
         return
     canvas = Image.new('RGB', (3840, 2160))
     columns, rows = collage_grid(len(history), inches)

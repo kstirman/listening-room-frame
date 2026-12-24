@@ -38,7 +38,7 @@ The standard UPnP card uses a charcoal surround and shows the track above the ar
 
 ### Between records
 
-The bridge remembers up to 28 recent albums. On displays configured for 60 inches or larger, the current sleeve occupies four cells, with 24 other covers around it. The renderer compares small color samples to skip visually similar repeats. With 12 to 24 distinct sleeves it uses a smaller arrangement with 11 surrounding covers. Shorter histories, missing current covers and smaller displays retain the regular grid. When playback stops, the bridge can return to the previous artwork after the idle timeout.
+The bridge remembers up to 28 recent albums. On displays configured for 60 inches or larger, the current sleeve occupies four cells, with 24 other covers around it. The renderer compares small color samples to skip visually similar repeats. With at least 25 history entries, all 24 surrounding cells stay filled even when some entries share a sleeve. The wall uses distinct art first, then spaces any necessary repeats apart while keeping the current sleeve unique. Shorter histories, missing current covers and smaller displays retain the regular grid. When playback stops, the bridge can return to the previous artwork after the idle timeout.
 
 ![Twenty-eight original sleeves, including Ravel’s Miroirs with Monet’s Water Lilies and Bach’s Sonatas and Partitas with Harnett’s The Old Violin.](docs/images/recent-albums.jpg)
 

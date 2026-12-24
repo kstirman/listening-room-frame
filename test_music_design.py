@@ -32,9 +32,23 @@ class MusicDesignTests(unittest.TestCase):
                 self.assertGreater(wall.getpixel((x, y))[0], 220)
             self.assertAlmostEqual(wall.getpixel((3500, 1880))[1], 250, delta=4)
             self.assertLess(max(wall.getpixel((580, 150))), 30)
-        layouts.collage(history[:20], self.root, out, inches=65)
+        # One missing distinct sleeve must not halve the wall.
+        layouts.collage(history[:25], self.root, out, inches=65)
         with Image.open(out) as wall:
-            self.assertGreater(wall.getpixel((1600, 2000))[0], 220)
+            self.assertLess(max(wall.getpixel((580, 150))), 30)
+            self.assertGreater(wall.getpixel((1800, 640))[0], 220)
+            self.assertEqual(wall.getpixel((3500, 1880)), wall.getpixel((300, 300)))
+            self.assertLess(wall.getpixel((3500, 1880))[0], 10)
+
+    def test_wall_repeats_only_as_needed_and_never_repeats_the_feature(self):
+        cells = [(i % 7, i // 7, 520) for i in range(25)]
+        for count in range(2, 26):
+            order = layouts._wall_order(count, cells)
+            self.assertEqual(len(order), 25)
+            self.assertEqual(order[:count], list(range(count)))
+            self.assertEqual(order.count(0), 1)
+            counts = [order.count(i) for i in range(1, count)]
+            self.assertLessEqual(max(counts)-min(counts), 1)
 
     def test_replay_features_actual_album_without_mutating_history(self):
         b = Bridge({'tv_size_inches': 65}, self.root)

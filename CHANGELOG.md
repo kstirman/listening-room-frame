@@ -2,7 +2,7 @@
 
 ## 2026-12-24
 
-Recognize [Audirvāna processing links](SIGNAL.md#audirvāna-through-dspbridge) and optionally match them to a unique, current local recording for artwork and listening statistics. Unknown providers stay unlabeled.
+Recognize [Audirvāna processing links](SIGNAL.md#audirvāna-through-dspbridge) and optionally match them to a unique, current local recording for artwork and listening statistics. Add a Qobuz or Local Server label when the current renderer metadata supports it. Accept a shortened Studio artist credit only for a unique verified recording. Unknown-provider links still block paid generation.
 
 Add the opt-in idle photo story mix with linked sequences, matched pairs,
 small editorial spreads, calendar comparisons and confirmed-history mosaics.

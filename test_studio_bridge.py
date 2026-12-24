@@ -10,6 +10,9 @@ from test_dspbridge_source import CONFIG, HOST, PREFIX, SOURCE, WAV, fixture, sa
 
 STUDIO = f'http://{HOST}:2005/audirvana/'
 TRACK = WAV.replace('jul-', 'aux-')
+STUDIO_ART = STUDIO + 'artwork_123_456.jpg'
+STUDIO_ITEM = 'id="123" parentID="456"'
+QOBUZ_ART = 'https://static.qobuz.com/images/covers/ab/cd/demo_600.jpg'
 TAGS = dict(title='Theme', artist='Example Quartet', album='Test Album', duration_seconds=180)
 
 
@@ -45,6 +48,102 @@ class StudioTests(TestCase):
                 self.assertEqual((strip['player'], strip['source'], strip['mode']),
                                  ('Audirvāna', expected, mode))
 
+    def index_pair(self, credit, other=None):
+        def tags(path):
+            if path.name == 'one.flac':
+                return dict(TAGS, artist=credit)
+            return other or dict(TAGS, title='Another')
+        with patch('music_catalog.local_composition.probe', side_effect=tags):
+            self.player.music_catalog.sync_library(self.player.config['library_root'])
+
+    def test_verified_lead_credit_preserves_names_and_paid_block(self):
+        b = self.player
+        self.index_pair('Example, Quartet ; Second Group')
+        for _ in range(2):
+            pos = observe(b, item=STUDIO_ITEM, art=STUDIO_ART)
+            pos['TrackMetaData'] = pos['TrackMetaData'].replace('Example Quartet', 'EXAMPLE,  Quartet')
+            b.step()
+            self.assertEqual(b._strip['source'], 'Local Server')
+            self.assertFalse(b.backgrounds.lookup.call_args.kwargs['allow_paid'])
+            self.assertEqual(b.listening.track_key,
+                             b.listening.ledger.key('track', 'local', 'Test Album/Disc 1/one.flac'))
+        for other in ('Example', 'Quartet', 'Second Group', 'Example, Quart'):
+            pos = observe(b, item=STUDIO_ITEM, art=STUDIO_ART)
+            pos['TrackMetaData'] = pos['TrackMetaData'].replace('Example Quartet', other)
+            self.assertNotIn('resource', b.playback()[1])
+
+    def test_lead_credit_requires_unambiguous_title_album_duration_before_artist(self):
+        b = self.player
+        self.index_pair('Example Quartet; Other', dict(TAGS, artist='Unrelated', duration_seconds=181))
+        observe(b, item=STUDIO_ITEM, art=STUDIO_ART)
+        self.assertNotIn('resource', b.playback()[1])
+        self.assertEqual(b._strip['source'], '')
+
+    def test_lead_credit_requires_verified_studio_metadata_and_current_file(self):
+        b = self.player
+        self.index_pair('Example Quartet; Second Group')
+        for item, art in (('id="123"', STUDIO_ART), ('id="x" parentID="456"', STUDIO_ART),
+                          ('id="123" parentID="x"', STUDIO_ART), (STUDIO_ITEM, STUDIO + 'cover.jpg'),
+                          (STUDIO_ITEM, STUDIO + 'artwork_123_x.jpg'), (STUDIO_ITEM, STUDIO_ART + '?x'),
+                          (STUDIO_ITEM, STUDIO_ART.replace('2005', '2006'))):
+            observe(b, item=item, art=art)
+            self.assertNotIn('resource', b.playback()[1])
+        observe(b, item=STUDIO_ITEM, art=STUDIO_ART)['TrackDuration'] = '00:03:05'
+        self.assertNotIn('resource', b.playback()[1])
+        observe(b, item=STUDIO_ITEM, art=STUDIO_ART)
+        self.assertIn('resource', b.playback()[1])
+        current = Path(b.config['library_root']) / 'Test Album' / 'Disc 1' / 'one.flac'
+        current.write_bytes(b'changed')
+        observe(b, item=STUDIO_ITEM, art=STUDIO_ART)
+        self.assertNotIn('resource', b.playback()[1])
+
+    def test_comma_is_not_a_credit_separator(self):
+        self.index_pair('Example Quartet, Second Group')
+        observe(self.player, item=STUDIO_ITEM, art=STUDIO_ART)
+        self.assertNotIn('resource', self.player.playback()[1])
+
+    def test_qobuz_cover_is_a_display_hint_only_and_does_not_stick(self):
+        b = self.player
+        for _ in range(2):
+            observe(b, item='id="123" parentID="456"', art=QOBUZ_ART)
+            b.step()
+            self.assertEqual((b._strip['source'], b._strip['player'], b._strip['mode']),
+                             ('Qobuz', 'Audirvāna', 'unity'))
+            self.assertFalse(b.backgrounds.lookup.call_args.kwargs['allow_paid'])
+            self.assertIsNone(b.listening.track_key)
+            self.assertEqual(b.soap.call_count, 2)
+        b.session.get.assert_not_called()
+        observe(b, item='id="123"', cover=False)
+        b.playback()
+        self.assertEqual(b._strip['source'], '')
+
+    def test_strict_track_ids_and_conflicting_covers(self):
+        b = self.player
+        ids = 'id="qobuz/track/1" parentID="qobuz/album/demo"'
+        for art, item, expected in ((None, ids, 'Qobuz'), (QOBUZ_ART, ids, 'Qobuz'),
+                                    (QOBUZ_ART.replace('demo', 'other'), ids, ''),
+                                    (QOBUZ_ART, 'id="tidal/track/1"', ''),
+                                    (QOBUZ_ART + '?query', 'id="123"', ''),
+                                    (QOBUZ_ART + '#fragment', 'id="123"', ''),
+                                    (QOBUZ_ART + ';suffix', 'id="123"', ''),
+                                    (QOBUZ_ART.replace('static.', 'other.'), 'id="123"', ''),
+                                    (QOBUZ_ART.replace('https:', 'http:'), 'id="123"', '')):
+            with self.subTest(art=art, item=item):
+                observe(b, item=item, art=art, cover=bool(art))
+                b.playback()
+                self.assertEqual(b._strip['source'], expected)
+
+    def test_stale_or_mixed_metadata_cannot_label_current_stream(self):
+        b = self.player
+        pos = observe(b, item='id="123"', art=QOBUZ_ART)
+        pos['TrackURI'] = TRACK.replace('abcd', 'aaaa')
+        b.playback()
+        self.assertEqual(b._strip['source'], '')
+        pos = observe(b, item='id="123"', art=QOBUZ_ART)
+        pos['TrackMetaData'] = '<root><item><res>old</res></item>' + pos['TrackMetaData'] + '</root>'
+        b.playback()
+        self.assertEqual(b._strip['source'], '')
+
     def test_confirmed_recording_uses_shared_keys_and_threshold_without_purchase(self):
         b = self.player
         recording(b)
@@ -56,6 +155,7 @@ class StudioTests(TestCase):
                     patch('listening_stats.time.time', return_value=1000 + elapsed):
                 b.step()
             self.assertEqual(b.listening.track_key, expected)
+            self.assertEqual(b._strip['source'], 'Local Server')
             self.assertEqual(b.listening.ledger.summary(1, now=1020)['plays'], int(elapsed >= 10))
             self.assertEqual(b.soap.call_count, 2)
         b.session.get.assert_called_once()
@@ -89,6 +189,7 @@ class StudioTests(TestCase):
         recording(b, duplicate=True)
         observe(b)
         b.step()
+        self.assertEqual(b._strip['source'], '')
         self.assertFalse(b.backgrounds.lookup.call_args.kwargs['allow_paid'])
         self.assertIsNone(b.listening.track_key)
         folder = Path(b.config['library_root']) / 'Test Album' / 'Disc 1'

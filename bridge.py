@@ -14,7 +14,7 @@ import socket
 import sqlite3
 import time
 from html.parser import HTMLParser
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 import layouts
 import signal_card
 import album_backgrounds
@@ -367,12 +367,17 @@ class Bridge:
         if (parsed.path.startswith('/audio/') and (mode in signal_card.DSP_MODES.values() or
                 (unconfigured and signal_card.DSP_AUDIO.fullmatch(parsed.path)))):
             resource = result.pop('resource', None)
-            uri = self.dsp_local_source(uri, parsed, mode, position, resource, result)
-            if uri and uri.endswith('/audirvana/'):
-                self._studio_match = self.studio_recording(uri, result)
+            original = self.dsp_local_source(uri, parsed, mode, position, resource, result)
+            current_studio = (self._studio_unknown and position.get('TrackURI') == resource == uri)
+            single, numeric = self.studio_item(position) if current_studio else (False, False)
+            if original and original.endswith('/audirvana/'):
+                self._studio_match = self.studio_recording(original, result, numeric=numeric)
                 if self._studio_match:
                     result['resource'] = self._studio_match
-                return status, result
+                original = None
+            if single and getattr(self, '_strip', None) and self._strip.get('player') == 'Audirvāna':
+                self._strip['source'] = self.studio_label(result)
+            uri = original
         else:
             self._dsp_source = None
         if uri and urlparse(uri).hostname in self.config['local_art_hosts']:
@@ -435,7 +440,38 @@ class Bridge:
         self._dsp_source = (uri, source, float('inf'))
         return source
 
-    def studio_recording(self, origin, metadata):
+    def studio_item(self, position):
+        """Require one item with its own resource, and retain only structural checks."""
+        if not self._upnp.repeated:
+            root = upnp_observer._root(position.get('TrackMetaData'))
+            nodes = list(root.iter()) if root is not None else []
+            items = [n for n in nodes if n.tag.split('}')[-1] == 'item']
+            evidence = [n for n in nodes if n.tag.split('}')[-1] in ('res', 'albumArtURI')]
+            single = (len(items) == 1 and len(evidence) <= 2 and all(n in items[0] for n in evidence)
+                      and sum(n.tag.split('}')[-1] == 'res' for n in evidence) == 1)
+            numeric = single and all(re.fullmatch('[0-9]+', items[0].get(key, ''))
+                                     for key in ('id', 'parentID'))
+            self._studio_checks = single, numeric
+        return getattr(self, '_studio_checks', (False, False))
+
+    def studio_label(self, metadata):
+        """Display evidence only. Keep unknown-provider purchase and history rules intact."""
+        if self._studio_match:
+            return 'Local Server'
+        art = metadata.get('albumArtURI')
+        if art:
+            edition = auto_catalog.artwork_edition(art)
+            if (not edition or art != 'https://static.qobuz.com' + urlparse(art).path
+                    or metadata.get('album_id', edition) != edition):
+                return ''
+            # Studio also emits numeric IDs with no provider information.
+            obj = metadata.get('object_id', '')
+            if not obj or re.fullmatch('[0-9]+', obj):
+                return 'Qobuz'
+        identity = listening_stats.identity(metadata, {})
+        return 'Qobuz' if identity and identity[0] == 'qobuz' else ''
+
+    def studio_recording(self, origin, metadata, *, numeric=False):
         """Require corroborating local artwork and one current, matching catalog file."""
         art = metadata.get('albumArtURI', '')
         if (not art.startswith(origin) or not re.fullmatch(
@@ -446,6 +482,9 @@ class Bridge:
         prefix = self.config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/')
         try:
             match, status = self.music_catalog.match_local(metadata, root, prefix)
+            if (status == 'local_unmatched' and numeric
+                    and re.fullmatch(r'artwork_[0-9]+_[0-9]+\.jpg', art[len(origin):])):
+                return self.studio_lead_credit(metadata, root, prefix)
             if status == 'local_matched' and match:
                 resource = match[0]
                 local = background_identity.local_url(resource)
@@ -454,6 +493,42 @@ class Bridge:
                     return resource
         except (OSError, RuntimeError, ValueError, sqlite3.Error):
             LOG.warning('Local recording match unavailable')
+        return None
+
+    def studio_lead_credit(self, metadata, root, prefix):
+        """Studio sometimes exposes only the first of two semicolon-separated artists."""
+        title, album, artist = (music_catalog.key(metadata.get(k)) for k in ('title', 'album', 'artist'))
+        duration = timing.seconds(metadata.get('duration_seconds'))
+        if not (title and album and artist and duration) or ';' in artist:
+            return None
+        # Establish uniqueness before looking at credits. A second indexed file
+        # within the catalog tolerance is ambiguous even if its artist differs.
+        with self.music_catalog.connect() as db:
+            paths = db.execute('SELECT DISTINCT path FROM aliases WHERE title=? AND album=? '
+                               'AND duration BETWEEN ? AND ? LIMIT 2',
+                               (title, album, duration-1, duration+1)).fetchall()
+        if len(paths) != 1:
+            return None
+        path = Path(paths[0][0])
+        root = Path(root).resolve()
+        if not path.is_relative_to(root) or path.resolve(strict=True) != path:
+            return None
+        resource = 'http://local.invalid' + prefix + quote(path.relative_to(root).as_posix())
+        if (not background_identity.local_url(resource)
+                or local_composition.target_file(resource, root, prefix) != path):
+            return None
+        current = self.music_catalog.local(resource, root, prefix)
+        if not current:
+            return None
+        fields = current[0]
+        if (music_catalog.key(fields.get('title')) != title
+                or music_catalog.key(fields.get('album')) != album):
+            return None
+        credits = fields.get('artist')
+        if isinstance(credits, str):
+            pair = credits.split(';')
+            if len(pair) == 2 and music_catalog.key(pair[0]) == artist and pair[1].strip():
+                return resource
         return None
 
     def lookup_local(self, uri):

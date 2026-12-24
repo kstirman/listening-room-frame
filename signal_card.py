@@ -71,12 +71,17 @@ class Signal:
         hints = re.fullmatch(r'/audio/j([fn])([ql])-[a-f0-9-]{36}\.wav', url.path)
         mode = self.config.get('bridges', {}).get(url.netloc)
         tagged = hints and mode == {'f': 'fir', 'n': 'flat'}[hints[1]]
+        # Unity currently emits an opaque UUID even with FRAME_SIGNAL enabled.
+        # Require a dedicated, configured endpoint and the exact Rust path.
+        unity = (mode == 'unity' and url.scheme == 'http' and not url.query and not url.fragment
+                 and re.fullmatch(r'/audio/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.wav',
+                                  url.path) is not None)
         direct = url.netloc in self.config.get('direct', [])
         host = url.hostname or ''
         qobuz = (host in ('streaming-qobuz-std.akamaized.net', 'streaming-qobuz-sec.akamaized.net')
                  or host.endswith('.qbz.audio')
                  or (host.startswith('streaming') and host.endswith('.qobuz.com')))
-        if not (tagged or direct or qobuz):
+        if not (tagged or unity or direct or qobuz):
             return
         live = (self.last and time.monotonic() < self.expires
                 and self.last[0] == hashlib.sha256(uri[:80].encode()).hexdigest()[:24])
@@ -86,9 +91,13 @@ class Signal:
         rate, bits = fmt
         if not 8000 <= rate <= 768000:
             return
+        if tagged:
+            source = 'Qobuz' if hints[2] == 'q' else 'Local'
+        else:
+            source = 'DSPBridge' if unity else ('Qobuz' if qobuz else 'Local')
         return {'player': 'JPLAY' if tagged else '',
-                'source': ('Qobuz' if hints[2] == 'q' else 'Local') if tagged else ('Qobuz' if qobuz else 'Local'),
-                'mode': mode if tagged else ('bypass' if live else ''),
+                'source': source,
+                'mode': mode if tagged or unity else ('bypass' if live else ''),
                 'rate': rate, 'bits': bits, 'diretta': bool(live),
                 'dds': bool(live and self.last[3])}
 
@@ -108,7 +117,7 @@ def draw(canvas, info, font, *, left=2250):
     badges = '   '.join(k for k in ('DIRETTA', 'DDS', 'DPDK') if info.get(k.lower()))
     face = font(48)
     pen.text((left, top+60), route, font=face, anchor='lm', fill=primary)
-    mode = {'fir': ('Correction', '#80e6a4'), 'flat': ('Flat', '#a0d8ff'),
+    mode = {'unity': ('Unity', '#a0d8ff'), 'fir': ('Correction', '#80e6a4'), 'flat': ('Flat', '#a0d8ff'),
             'bypass': ('Bypass', '#d6afff')}.get(info['mode'])
     if mode:
         label, color = mode

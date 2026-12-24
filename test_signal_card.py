@@ -35,6 +35,22 @@ class Card(unittest.TestCase):
         for uri in (self.uri.replace('bridge', 'untrusted'), self.uri.replace('jfq', 'jnq')):
             self.assertIsNone(self.observer.read(self.metadata(uri), uri))
 
+    def test_dedicated_unity_endpoint(self):
+        observer = signal_card.Signal({'bridges': {'bridge:1234': 'unity', 'other': 'fir'}})
+        uri = 'http://bridge:1234/audio/12345678-abcd-4000-8000-123456789abc.wav'
+        info = observer.read(self.metadata(uri), uri)
+        self.assertEqual(info, dict(source='DSPBridge', player='', mode='unity', bits=24,
+                                    rate=44100, diretta=False, dds=False))
+        canvas = Image.new('RGB', (3840, 2160))
+        signal_card.draw(canvas, info, layouts.font)
+        self.assertIsNotNone(canvas.crop((3300, 1980, 3740, 2060)).getbbox())
+        for bad in (uri.replace(':1234', ':4321'), uri.replace('bridge:1234', 'other'),
+                    uri.replace('/audio/', '/audio/jfq-'), uri.replace('abcd', 'abcd0'),
+                    uri + '?extra=1', uri + '#extra', uri.replace('http:', 'ftp:')):
+            self.assertIsNone(observer.read(self.metadata(bad), bad))
+        self.assertIsNone(observer.read(self.metadata(uri + 'x'), uri))
+        self.assertIsNone(signal_card.Signal({}).read(self.metadata(uri), uri))
+
     def test_signal_footer_clearance(self):
         info = dict(player='JPLAY', source='Qobuz', rate=192000, bits=24,
                     mode='fir', diretta=True, dds=True, dpdk=True)

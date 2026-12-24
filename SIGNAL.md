@@ -2,7 +2,9 @@
 
 An optional footer aligns with the music column below dates and movement timing. Source and player appear above the PCM format. The processing state and confirmed transport labels sit on the right. Unavailable information leaves no empty boxes. Idle photos keep their caption area.
 
-Disabled by default. Enable on a trusted IPv4 LAN with the signal_card configuration object. Set bridges to a map of trusted DSPBridge host:port strings to fir or flat. Use the companion Rust bridge with FRAME_SIGNAL=1. Only the tagged JPLAY paths display the player and profile. These hints indicate the selected route. They are neither authenticated nor an acoustic measurement. Unknown controllers stay unnamed. No controller address or signed source is added to a card.
+Disabled by default. Enable on a trusted IPv4 LAN with the signal_card configuration object. Set bridges to a map of trusted DSPBridge host:port strings to `fir`, `flat` or `unity`. Use the companion Rust bridge with FRAME_SIGNAL=1. Tagged FIR and Flat paths identify JPLAY and the source. These hints indicate the selected route. They are neither authenticated nor an acoustic measurement. Unknown controllers stay unnamed. No controller address or signed source is added to a card.
+
+Reserve a dedicated endpoint for Unity and map it to `unity` only while that profile is active. For example, use `"signal_card": {"bridges": {"bridge.local:1234": "unity"}}` with the exact host and port from the media URI. The untagged Rust UUID path carries no controller or original source hint. Frame shows DSPBridge, Unity and the available stereo PCM format. Unity decodes upstream at zero gain. A 24-bit WAV can carry a 16-bit source. The footer describes delivery to the renderer.
 
 For direct local stereo playback put unprocessed origins (host:port strings) in the direct list. Direct Qobuz delivery hosts are recognized separately. Bypass means the direct renderer reported PCM bypass. It makes no statement about upstream processing, volume or DAC output. Never list a DSP relay as direct. The second line shows PCM payload rate from stereo sample rate and bit depth, independent of codec or network throughput.
 

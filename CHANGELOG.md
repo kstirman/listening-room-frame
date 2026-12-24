@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23
+
+Show DSPBridge Unity and stereo PCM format for [explicitly configured Unity endpoints](SIGNAL.md). Leave the player unidentified for opaque media URLs. Existing FIR and Flat marker checks remain in place. No additional renderer polling.
+
 ## 2026-12-21
 
 Set `DSP_STATUS_SOCKET` to the private Unix socket of the optional DSPBridge status coordinator to share instance-zero UPnP status reads. The renderer must use the standard control path. Custom control URLs bypass sharing. Missing, invalid or timed-out responses fall back to direct polling. No playback commands are issued.

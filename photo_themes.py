@@ -1,9 +1,11 @@
 """Offline photo recipes and confirmed-display history. Private SQLite, no network."""
 from datetime import date,datetime
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib,json,math,random,re,sqlite3,time
 from pathlib import Path
 from zoneinfo import ZoneInfo
+import photo_stories
+from photo_stories import similar
 from photo_exclusions import Exclusions,valid_key
 
 SCHEMA='''
@@ -17,13 +19,13 @@ CREATE TABLE IF NOT EXISTS displays(id TEXT PRIMARY KEY,at REAL,recipe TEXT,fami
 CREATE TABLE IF NOT EXISTS pairs(a TEXT,b TEXT,count INTEGER,PRIMARY KEY(a,b));
 '''
 
-def similar(a,b):
-    try:return bool(a and b and len(a)==len(b)==16 and (int(a,16)^int(b,16)).bit_count()<=3)
-    except (ValueError,TypeError):return False
-
 class Planner:
     def __init__(self,config,root,clock=time.time,rng=None):
         self.config=config;self.root=Path(root);self.clock=clock;self.rng=rng or random
+        self.mix = config.get('photo_story_mix_enabled') is True
+        self.story_facts = None
+        self.story_stamp = ''
+        self.story_fallback = False
         self.path=self.root/'photo-themes.sqlite3'
         self.source=Path(config['photo_analysis_file'])
         self.recipe_file=Path(config.get('photo_recipes_file') or Path(__file__).with_name('photo-recipes.json'))
@@ -40,18 +42,27 @@ class Planner:
         """Run only in the prefetch worker; replace derived membership atomically."""
         stamp=str(self.source.stat().st_mtime_ns)+':'+hashlib.sha256(self.recipe_file.read_bytes()).hexdigest()
         with self.connect() as db:
-            if db.execute('SELECT value FROM meta WHERE key="source"').fetchone()==(stamp,):return
+            cached = db.execute('SELECT value FROM meta WHERE key="source"').fetchone() == (stamp,)
+        if cached and (not self.mix or self.story_stamp == stamp):
+            return
+        facts = {}
         recipes=json.loads(self.recipe_file.read_text())
         assert isinstance(recipes,list) and len(recipes)<=200
         compiled=[(r,[(set(c['categories']),re.compile(c['pattern'],re.I)) for c in r['clauses']]) for r in recipes]
-        with sqlite3.connect(self.source.as_uri()+'?mode=ro',uri=True) as src:
+        with closing(sqlite3.connect(self.source.as_uri()+'?mode=ro',uri=True)) as src:
             tags={};features=[]
             for key,raw in src.execute('SELECT content_key,analysis_json FROM photo_analysis'):
                 if not valid_key(key):continue
                 obj=json.loads(raw);kind=obj.get('visual',{}).get('image',{}).get('kind','unknown')
                 dhash=(obj.get('local_metrics') or {}).get('dhash','')
                 features.append((key,kind,dhash))
-                if kind in ('photograph','panorama'):tags[key]=[]
+                if kind in photo_stories.KINDS:
+                    tags[key]=[]
+                    if self.mix:
+                        facts[key] = photo_stories.analyze(obj)
+            if cached:
+                self.story_facts, self.story_stamp = facts, stamp
+                return
             for key,category,value in src.execute('SELECT content_key,category,value FROM photo_tags'):
                 if key in tags:tags[key].append((category,value))
         members=[]
@@ -63,6 +74,60 @@ class Planner:
             db.executemany('INSERT INTO recipes VALUES(?,?)',[(r['id'],json.dumps(r)) for r in recipes])
             db.executemany('INSERT INTO members VALUES(?,?)',members);db.executemany('INSERT INTO features VALUES(?,?,?)',features)
             db.execute('INSERT OR REPLACE INTO meta VALUES("source",?)',(stamp,))
+        if self.mix:
+            self.story_facts, self.story_stamp = facts, stamp
+
+    def story_version(self):
+        return self.story_stamp + ':' + self.today().isoformat()
+
+    def still_current(self, photos):
+        # Point lookups also catch a replacement that retained the same media ID.
+        exclusions = Exclusions(self.config)
+        uri = (self.root / 'index.sqlite3').resolve().as_uri() + '?mode=ro'
+        hashes = []
+        with closing(sqlite3.connect(uri, uri=True, timeout=.2)) as db, self.connect() as themes:
+            for row in photos:
+                key = Path(row['file']).stem
+                if (not valid_key(key) or row['file'] != 'images/' + key + '.jpg'
+                        or row['path'] != self.root / row['file'] or not row['path'].is_file()
+                        or row['path'].resolve() != row['path']
+                        or not exclusions.allows(dict(row, key=key))):
+                    return False
+                live = db.execute('SELECT content_key,date,extra FROM photos '
+                                  'WHERE key=? AND active=1 AND video=0', (key,)).fetchone()
+                if (not live or live[0] != row['content_key']
+                        or photo_stories.iso(live[1]) != row['date']):
+                    return False
+                kind = themes.execute('SELECT kind,dhash FROM features WHERE key=?', (live[0],)).fetchone()
+                if kind and kind[0] not in photo_stories.KINDS:
+                    return False
+                if kind and kind[1]:
+                    if any(similar(kind[1], other) for other in hashes):
+                        return False
+                    hashes.append(kind[1])
+                theme = row.get('theme', {})
+                if theme.get('id') == 'return' and photo_stories.sourced_place({'extra': live[2]}) != theme['title']:
+                    return False
+        return True
+
+    def prepared_story(self, state, fresh):
+        step = state.get('photo_story_step', 0)
+        if step and step % photo_stories.SPLIT == 0 and step != state.get('photo_story_wall'):
+            history = self.history()
+            if len(history) == 28:
+                rows = [dict(r, path=self.root/r['file'], key=r['file']) for r in reversed(history)]
+                if self.still_current(rows):
+                    return dict(mix=True, layout='mosaic', photos=rows,
+                                recipe=dict(id='recent-28', family='retrospective', title='The last 28, together'))
+        if self.story_facts is None:
+            return None
+        card = next(photo_stories.groups(fresh, step, self.story_version()), None)
+        if (not card or any(r['content_key'] in state.get('photo_story_recent', []) for r in card)
+                or not self.still_current(card)):
+            return None
+        recipe = card[0]['theme']
+        return dict(mix=True, layout=recipe['layout'], recipe=recipe, photos=card)
+
     def data(self):
         with self.connect() as db:
             recipes={k:json.loads(v) for k,v in db.execute('SELECT * FROM recipes')}
@@ -137,7 +202,7 @@ class Planner:
         if recipe and row.get('content_key') in self.selection[1]:row=dict(row,theme=recipe)
         return row
     def history(self):
-        with self.connect() as db:rows=[json.loads(r[0]) for r in db.execute('SELECT payload FROM history ORDER BY last DESC LIMIT 28')]
+        with self.connect() as db:rows=[json.loads(r[0]) for r in db.execute('SELECT payload FROM history ORDER BY last DESC, rowid DESC LIMIT 28')]
         return rows
     def presentation(self,state):
         """Only already displayed cached images; no downloads or model work."""
@@ -145,7 +210,7 @@ class Planner:
         ordinary_ready=sum(1 for _,_,layout in recent[:5] if layout=='single')>=5
         rows=self.eligible(self.history(),features)
         # Index removal is authoritative, independently of historical analysis.
-        with sqlite3.connect((self.root/'index.sqlite3').as_uri()+'?mode=ro',uri=True) as db:
+        with closing(sqlite3.connect((self.root/'index.sqlite3').as_uri()+'?mode=ro',uri=True)) as db:
             active={r[0] for r in db.execute('SELECT key FROM photos WHERE active=1 AND video=0')}
         rows=[dict(r,path=self.root/r['file'],key=r['file']) for r in rows if Path(r['file']).stem in active and (self.root/r['file']).is_file()]
         distinct=[]
@@ -188,7 +253,14 @@ class Planner:
         """Call only after confirmed TV selection. Duplicate receipts are harmless."""
         with self.connect() as db:
             if db.execute('SELECT 1 FROM displays WHERE id=?',(receipt,)).fetchone():return
-        now=self.clock();photos=self.eligible(photos,self.data()[2])
+            kinds = {}
+            for row in photos:
+                key = row.get('content_key')
+                feature = db.execute('SELECT kind,dhash FROM features WHERE key=?', (key,)).fetchone()
+                if feature:
+                    kinds[key] = feature
+        now = self.clock()
+        photos = self.eligible(photos, kinds)
         if not photos:return
         recipe=(presentation or {}).get('recipe',{});layout=(presentation or {}).get('layout','single')
         if not recipe:recipe=photos[0].get('theme',{})
@@ -199,12 +271,15 @@ class Planner:
             for row in photos:
                 key=row['content_key'];saved={k:v for k,v in row.items() if k not in ('path','key')};saved.setdefault('file',row.get('key'))
                 db.execute('INSERT INTO exposures VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1,last=excluded.last',(key,now))
-                if layout=='single':db.execute('INSERT OR REPLACE INTO history VALUES(?,?,?)',(key,json.dumps(saved),now))
+                if layout == 'single' or ((presentation or {}).get('mix') and layout != 'mosaic'):
+                    if (presentation or {}).get('mix'):
+                        saved.pop('theme', None)
+                    db.execute('INSERT OR REPLACE INTO history VALUES(?,?,?)', (key, json.dumps(saved), now))
             for a in range(len(keys)):
                 for b in range(a+1,len(keys)):
                     x,y=sorted([keys[a],keys[b]]);db.execute('INSERT INTO pairs VALUES(?,?,1) ON CONFLICT(a,b) DO UPDATE SET count=count+1',(x,y))
-            db.execute('DELETE FROM history WHERE key NOT IN (SELECT key FROM history ORDER BY last DESC LIMIT 28)')
-            if layout=='single':
+            db.execute('DELETE FROM history WHERE key NOT IN (SELECT key FROM history ORDER BY last DESC, rowid DESC LIMIT 28)')
+            if layout == 'single' and not (presentation or {}).get('mix'):
                 plan=db.execute('SELECT value FROM meta WHERE key="plan"').fetchone()
                 if plan:
                     plan=json.loads(plan[0]);plan['remaining']-=sum(r.get('theme',{}).get('id')==plan['id'] for r in photos)

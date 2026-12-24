@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-24
+
+Add the opt-in idle photo story mix with linked sequences, matched pairs,
+small editorial spreads, calendar comparisons and confirmed-history mosaics.
+Prepare complete groups in the bounded photo queue. Recheck album membership
+and exclusions before TV selection and resume from the last confirmed screen.
+
 ## 2026-12-23
 
 Fill the full screen without borders or gutters. Keep large featured collages dense when several editions share artwork. Retain the existing history limit.

@@ -454,7 +454,24 @@ def music_card(canvas, album, artist, output, details, *, landscape=False):
     canvas.save(output, quality=95)
 
 
-def _photo_caption(picture, caption, inset, size, rows=None):
+def _print_heading(draw, line, available, size):
+    text, face = fit_text(draw, line, available, size)
+    if not _CJK.search(text):
+        for path in (_FONTS / 'DejaVuSerif.ttf',
+                     '/System/Library/Fonts/Supplemental/Georgia.ttf',
+                     '/usr/share/fonts/TTF/DejaVuSerif.ttf',
+                     '/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf'):
+            try:
+                serif = ImageFont.truetype(str(path), face.size)
+            except OSError:
+                continue
+            if draw.textlength(text, font=serif) <= available:
+                face = serif
+            break
+    return text, face
+
+
+def _photo_caption(picture, caption, inset, size, rows=None, corner='bl'):
     """Keep the first line on a shared baseline even with optional place names."""
     lines = [part.strip() for part in caption.split('  ·  ') if part.strip()][:3]
     if not lines:
@@ -466,23 +483,122 @@ def _photo_caption(picture, caption, inset, size, rows=None):
     baseline = height - 92 - ((rows or len(lines)) - 1) * step
     depth = min(height, height - baseline + size + 240)
     mask = Image.linear_gradient('L').resize((1, depth)).point(lambda n: n * .82)
-    picture.paste((0, 0, 0), (0, height-depth, width, height), mask.resize((width, depth)))
+    top = height - depth
+    if corner.startswith('t'):
+        mask = ImageOps.flip(mask)
+        top = 0
+        baseline = 86 + size
+    picture.paste((0, 0, 0), (0, top, width, top + depth), mask.resize((width, depth)))
     draw = ImageDraw.Draw(picture)
+    right = corner.endswith('r')
     for i, line in enumerate(lines):
-        text, face = fit_text(draw, line, available, 58 if i else size)
-        if not i and not _CJK.search(text):
-            for path in ('/System/Library/Fonts/Supplemental/Georgia.ttf',
-                         '/usr/share/fonts/TTF/DejaVuSerif.ttf',
-                         '/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf'):
-                try:
-                    serif = ImageFont.truetype(path, face.size)
-                except OSError:
-                    continue
-                if draw.textlength(text, font=serif) <= available:
-                    face = serif
-                break
-        draw.text((inset, baseline + i * step), text, font=face, anchor='ls',
-                  fill=(255, 250, 240), stroke_width=1, stroke_fill=(30, 28, 26))
+        text, face = fit_text(draw, line, available, 58) if i else _print_heading(draw, line, available, size)
+        draw.text((width-inset if right else inset, baseline+i*step), text, font=face,
+                  anchor='rs' if right else 'ls', fill=(255, 250, 240),
+                  stroke_width=1, stroke_fill=(30, 28, 26))
+
+
+def print_boxes(ratios, contact=False, anchor=False):
+    """Compare rows and columns at native aspect ratios, keeping the reading order."""
+    choices = {2: [(1, 1)], 3: [(1, 2), (2, 1), (1, 1, 1)],
+               4: [(1, 2, 1), (2, 2), (1, 3), (3, 1), (1, 1, 1, 1)]}
+    gap = 24
+    best = None
+    for sizes in choices[len(ratios)]:
+        for transpose in (False, True):
+            w, h = (1816, 3680) if transpose else (3680, 1816)
+            aspects = [1/r for r in ratios] if transpose else ratios
+            # The items in a column share a width. Solve once for the common height.
+            factors = []
+            start = 0
+            for n in sizes:
+                factors.append(1 / sum(1/r for r in aspects[start:start+n]))
+                start += n
+            gutters = sum(f*(n-1)*gap for f, n in zip(factors, sizes))
+            height = min(h, (w-gap*(len(sizes)-1)+gutters)/sum(factors))
+            widths = [(height-gap*(n-1))*f for n, f in zip(sizes, factors)]
+            if min(widths) < 1:
+                continue
+            x = (w-sum(widths)-gap*(len(sizes)-1))/2
+            boxes = []
+            for n, width in zip(sizes, widths):
+                y = (h-height)/2
+                for _ in range(n):
+                    tile = width/aspects[len(boxes)]
+                    rect = (y, x, tile, width) if transpose else (x, y, width, tile)
+                    boxes.append(tuple(round(v) for v in rect))
+                    y += tile + gap
+                x += width + gap
+            areas = [tw*th for _, _, tw, th in boxes]
+            score = sum(areas) + .25 * min(areas)
+            if anchor:
+                score += .45 * areas[0]
+            if contact and sizes == (2, 2) and transpose:
+                score *= 1.36
+            if best is None or score > best[0]:
+                best = score, boxes
+    if best is None:
+        raise ValueError('Unusable photo proportions')
+    return [(x+80, y+80, max(1, w), max(1, h)) for x, y, w, h in best[1]]
+
+
+def _print_dates(photos):
+    days = [date.fromisoformat(p['date']) for p in photos if p.get('date')]
+    if not days:
+        return ''
+    if len(set(days)) == 1:
+        return days[0].strftime('%B ') + str(days[0].day) + days[0].strftime(', %Y')
+    if len({d.year for d in days}) == 1:
+        return '   ·   '.join(d.strftime('%b ') + str(d.day) for d in days) + days[0].strftime(', %Y')
+    if len({(d.month, d.day) for d in days}) == 1:
+        return days[0].strftime('%B ') + str(days[0].day) + '     /     ' + '   ·   '.join(str(d.year) for d in days)
+    return '   ·   '.join(d.strftime('%b %Y') for d in days)
+
+
+def photo_story(photos, recipe, output):
+    """Render a complete cached selection. Never modify a source photograph."""
+    if not 1 <= len(photos) <= 4:
+        raise ValueError('Expected one to four photographs')
+    ratios, colors = [], []
+    for row in photos:
+        with Image.open(row['path']) as image:
+            w, h = image.size
+            ratios.append(h/w if image.getexif().get(274) in (5, 6, 7, 8) else w/h)
+            image.draft('RGB', (48, 48))
+            colors.append(image.convert('RGB').resize((1, 1)).getpixel((0, 0)))
+    paper = recipe.get('contact') or recipe.get('mono')
+    # Blend the print colors into a low-luminance mat, keeping text contrast stable.
+    mat = (239, 234, 222) if paper else tuple(round(16+.24*sum(c)/len(c)) for c in zip(*colors))
+    ink = (40, 38, 35) if paper else (255, 249, 235)
+    canvas = Image.new('RGB', (3840, 2160), mat)
+    single = len(photos) == 1
+    corner = recipe.get('corner')
+    if single:
+        title, _, detail = photos[0]['caption'].partition('  ·  ')
+        height = 2160 if corner or not title else 1936
+        boxes = [(0, 0, 3840, height)]
+    else:
+        title, detail = recipe.get('title', ''), _print_dates(photos)
+        if recipe.get('id') == 'year':
+            title = f"{title}    /    {recipe['quarter']} of 3"
+        boxes = print_boxes(ratios, recipe.get('contact'), recipe.get('id') == 'day')
+    for row, (x, y, w, h) in zip(photos, boxes):
+        with Image.open(row['path']) as image:
+            tile = ImageOps.exif_transpose(image).convert('RGB')
+        tile = ImageOps.contain(tile, (w, h), Image.Resampling.LANCZOS)
+        if recipe.get('mono'):
+            tile = ImageOps.grayscale(tile).convert('RGB')
+        if single and corner:
+            _photo_caption(tile, row['caption'], 100, 90, corner=corner)
+        canvas.paste(tile, (x+(w-tile.width)//2, y+(h-tile.height)//2))
+    if not single or (title and not corner):
+        draw = ImageDraw.Draw(canvas)
+        y = 2042 if single else 2016
+        detail, face = fit_text(draw, detail, 1850, 64)
+        heading, serif = _print_heading(draw, title, 3580-draw.textlength(detail, font=face), 92 if single else 100)
+        draw.text((80, y), heading, fill=ink, font=serif, anchor='lm')
+        draw.text((3760, y), detail, fill=ink, font=face, anchor='rm')
+    canvas.save(output, quality=95)
 
 
 def photo(path, caption, output):

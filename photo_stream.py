@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 import idle_photos
 import background_priority
 import photo_metadata
+import photo_stories
 from photo_themes import Planner
 from photo_places import Places
 from shared_album import Client, AlbumError
@@ -114,6 +115,8 @@ class Stream:
             try:self.themes=Planner(config,self.root,self.clock)
             except (OSError,sqlite3.Error,ValueError):LOG.warning('Photo themes unavailable; ordinary rotation retained')
         self.thread=None;self.lock=threading.Lock();self.state={};self.next_tick=0
+        self.check_files = set()
+        self.wait_for_space = None
         self.startup=True
         self.hold = threading.Event()
         self.idle_since = None
@@ -280,7 +283,28 @@ class Stream:
                 self.purge(blocked)
         self.purged_revision = revision
 
+    def review_cache(self, photos):
+        with self.lock:
+            self.check_files.update(p['file'] for p in photos)
+            self.next_tick = 0
+
+    def check_cache(self):
+        # The renderer only reports suspect groups. Recheck in the worker and
+        # discard only unreadable, generated JPEGs in this stream's cache.
+        with self.lock:
+            files, self.check_files = self.check_files, set()
+        for name in files:
+            self.checkpoint()
+            path = self.root / name
+            if re.fullmatch(r'images/[a-f0-9]{64}\.jpg', name) and not path.is_symlink():
+                try:
+                    with Image.open(path) as image:
+                        image.load()
+                except (OSError, ValueError):
+                    path.unlink(missing_ok=True)
+
     def fill(self,index):
+        self.check_cache()
         state=self.snapshot();recent=state.get('photo_recent',[]);current=state.get('photo_key')
         exclusions = Exclusions(self.config)
         now = self.clock()
@@ -306,10 +330,17 @@ class Stream:
                 planner.refresh()
                 for receipt in state.get('photo_receipts',[]):
                     planner.record(receipt['id'],receipt['photos'],receipt.get('presentation'))
+                if planner.mix:
+                    data = planner.data()
+                    eligible = planner.eligible(rows, data[2])
+                    return self.fill_stories(index, state, eligible, queue, data)
                 rows=planner.plan(rows,state)
                 allowed={r['content_key'] for r in rows}
                 queue=[r for r in queue if r.get('content_key') in allowed]
-            except (OSError,sqlite3.Error,ValueError,KeyError):
+            except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,AttributeError):
+                planner.story_facts = None
+                planner.story_stamp = ''
+                planner.story_fallback = True
                 LOG.warning('Photo theme refresh unavailable; ordinary queue retained')
                 planner=None
         target_count=self.count+int(any(q['file']==current for q in queue))
@@ -342,14 +373,92 @@ class Stream:
             except _Deferred:
                 raise
             except Exception as error:
-                index.failed(rows[i]['key'],self.clock()+900)
-                # Expired image links request one bounded full metadata refresh.
-                status=getattr(getattr(error,'response',None),'status_code',None)
-                if status in (403,404,410):index.set('link_refresh_needed',True)
-                LOG.warning('Photo preparation failed (%s)',type(error).__name__)
+                self.failed(index, rows[i], error)
         self.publish(queue)
         self.prune(queue)
         return len(rows),len(queue)
+
+    def fill_stories(self, index, state, rows, prior, data):
+        """Preserve complete planned groups. Publish new ones only after every tile is ready."""
+        planner = self.themes
+        step = state.get('photo_story_step', 0)
+        active = {r['content_key']: r for r in rows}
+        used = set(state.get('photo_story_recent', []))
+        fresh = [p for p in prior if p['file'] not in state.get('photo_recent', [])]
+        cards, queue = [], []
+        for group in photo_stories.groups(fresh, step, planner.story_version()):
+            if len(group) + len(queue) > self.count:
+                break
+            if any(p['content_key'] in used or p['content_key'] not in active
+                   or active[p['content_key']]['key'] != Path(p['file']).stem
+                   or (p['theme']['id'] == 'return' and p['theme']['title'] !=
+                       photo_stories.sourced_place(active[p['content_key']])) for p in group):
+                break
+            used.update(p['content_key'] for p in group)
+            cards.append(group)
+            queue.extend(group)
+        # An intact group can be larger than the free slots. Avoid rescoring the
+        # entire album on every tick while this exact queue is still waiting.
+        signature = (step, planner.story_version(), tuple(p['file'] for p in queue), self.count)
+        if queue and self.wait_for_space == signature:
+            self.publish(queue)
+            self.prune(queue)
+            return len(rows), len(queue)
+        self.wait_for_space = None
+        if len(queue) < self.count:
+            editor = photo_stories.Editor(planner, rows, state, cards, data, self.count)
+            size = sum((self.root / p['file']).stat().st_size for p in queue)
+            attempts = 0
+            while len(queue) < self.count and attempts < self.count * 2:
+                self.checkpoint()
+                recipe = editor.next_card()
+                if not recipe:
+                    break
+                if len(recipe['members']) > self.count - len(queue):
+                    self.wait_for_space = (step, planner.story_version(), tuple(p['file'] for p in queue), self.count)
+                    break
+                group = []
+                for k in recipe['members']:
+                    self.checkpoint()
+                    row = active[k]
+                    attempts += 1
+                    try:
+                        item = self.prepare(row, index)
+                        self.checkpoint()
+                        size += (self.root / item['file']).stat().st_size
+                    except _Deferred:
+                        raise
+                    except Exception as error:
+                        self.failed(index, row, error)
+                        editor.used.add(k)
+                        editor.pending = []
+                        break
+                    if size > self.budget:
+                        break
+                    group.append(dict(item, theme=recipe))
+                if len(group) != len(recipe['members']):
+                    if size > self.budget:
+                        if queue or len(recipe['members']) == 1:
+                            break
+                        # A small cache may never fit a multi-photo card.
+                        editor.capacity = 1
+                        editor.pending = []
+                    size = sum((self.root / p['file']).stat().st_size for p in queue)
+                    self.prune(queue)
+                    continue
+                queue.extend(group)
+                editor.advance(recipe)
+                self.publish(queue)
+                self.prune(queue)
+        self.publish(queue)
+        self.prune(queue)
+        return len(rows), len(queue)
+
+    def failed(self, index, row, error):
+        index.failed(row['key'], self.clock()+900)
+        if getattr(getattr(error, 'response', None), 'status_code', None) in (403, 404, 410):
+            index.set('link_refresh_needed', True)
+        LOG.warning('Photo preparation failed (%s)', type(error).__name__)
 
     def prune(self,queue):
         keep={Path(r['file']).name for r in queue}

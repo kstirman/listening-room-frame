@@ -25,6 +25,7 @@ import timing
 import liner_notes
 import idle_photos
 from photo_stream import Stream
+import photo_stories
 import local_match
 import local_composition
 import library_metadata
@@ -1401,19 +1402,26 @@ class Bridge:
             return
         themes = getattr(self.photo_stream, 'themes', None) if self.photo_stream and self.config.get('photo_themes_enabled') else None
         presentation = None
+        photos = self.photo_stream.available() if self.photo_stream else []
+        mixed = bool(themes and themes.mix and themes.story_facts is not None)
+        if themes and themes.mix and not mixed and not themes.story_fallback:
+            # At startup a persisted ready.json may still contain complete stories.
+            # Wait for the worker to validate the source before consuming any tile.
+            return
+        if not photos and not mixed:
+            photos = idle_photos.load(self.config)
+        had_queue = bool(photos)
+        if self.photo_stream:
+            photos = [p for p in photos if p['key'] not in self.state.get('photo_recent', [])]
         if themes:
-            try:presentation = themes.presentation(self.state)
+            try:
+                presentation = (themes.prepared_story(self.state, photos) if mixed
+                                else themes.presentation(self.state))
             except Exception:
                 LOG.warning('Photo theme presentation unavailable')
-        photos = self.photo_stream.available() if self.photo_stream else []
-        if not photos:
-            photos = idle_photos.load(self.config)
-        if self.photo_stream and photos:
-            fresh = [p for p in photos if p['key'] not in self.state.get('photo_recent', [])]
-            if not fresh and not presentation:
-                # Hold the current card while the worker prepares fresh choices.
-                return
-            photos = fresh
+        if self.photo_stream and had_queue and not presentation and (mixed or not photos):
+            # Wait for an intact group rather than displaying a fragment or replay.
+            return
         if not photos and not presentation:
             self.restore()
             return
@@ -1448,7 +1456,17 @@ class Bridge:
                 output = self._output('idle-photo.jpg')
                 photos = presentation['photos']
                 group = list(range(len(photos)));index = 0
-                layouts.photo_montage(photos, presentation['recipe'], output, presentation['layout'])
+                try:
+                    if mixed and presentation['layout'] != 'mosaic':
+                        layouts.photo_story(photos, presentation['recipe'], output)
+                    else:
+                        layouts.photo_montage(photos, presentation['recipe'], output, presentation['layout'])
+                except (OSError, ValueError):
+                    if not mixed:
+                        raise
+                    self.photo_stream.review_cache(photos)
+                    LOG.warning('Deferring photo story for a cache check')
+                    return
             else:
                 excluded = set()
                 for _ in range(min(len(photos), 5)):
@@ -1467,13 +1485,17 @@ class Bridge:
                 else:
                     self.save()
                     return
-            if themes and len(themes.eligible([photos[i] for i in group], themes.data()[2])) != len(group):
+            if mixed and not themes.still_current(photos):
+                return
+            if themes and not mixed and len(themes.eligible([photos[i] for i in group], themes.data()[2])) != len(group):
                 return
             self.phase = 'photo-upload'
             content = upload_art(tv, output)
             old = self.state.get('photo_image')
             self.state.setdefault('garbage', []).append(content)
             self.save()
+            if mixed and not themes.still_current(photos):
+                return
             self._selecting_photo = True
             try:
                 self.select(tv, content)
@@ -1482,12 +1504,17 @@ class Bridge:
             self.state['garbage'].remove(content)
             if old:
                 self.state['garbage'].append(old)
-            for sibling in group[1:]:
-                idle_photos.remember(photos, sibling, self.state)
-            idle_photos.remember(photos, index, self.state)
+            if not mixed or presentation['layout'] != 'mosaic':
+                for sibling in group[1:]:
+                    idle_photos.remember(photos, sibling, self.state)
+                idle_photos.remember(photos, index, self.state)
+            photo_stories.confirmed(self.state, presentation)
             if themes:
-                receipt = dict(id=content, photos=[{k:v for k,v in photos[i].items() if k!='path'} for i in group],
+                omit = {'path', 'theme'} if mixed else {'path'}
+                receipt = dict(id=content, photos=[{k:v for k,v in photos[i].items() if k not in omit} for i in group],
                                presentation={k:v for k,v in presentation.items() if k!='photos'} if presentation else None)
+                if mixed:
+                    receipt['presentation']['recipe'] = {k: presentation['recipe'][k] for k in ('id', 'family')}
                 self.state['photo_receipts'] = (self.state.get('photo_receipts', []) + [receipt])[-32:]
                 try:
                     themes.record(content, receipt['photos'], receipt['presentation'])

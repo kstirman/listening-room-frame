@@ -42,5 +42,8 @@
   "photo_prefetch_count": 10,
   "photo_cache_mb": 128,
   "photo_places_file": null,
+  "photo_themes_enabled": false,
+  "photo_analysis_file": null,
+  "photo_story_mix_enabled": false,
   "photo_exclusions_file": ""
 }

@@ -562,9 +562,9 @@ private state. When available, one third of selections favor the same day or a
 Only the imported cache is eligible; the shared-page importer still reports partial
 coverage and does not fetch subsequent album pages.
 
-Landscape photos fill the 4K screen using a centered crop. Portraits retain their
-full composition over a blurred version of the same photo. Large white date/place
-lines appear at bottom right with local shading. Only sourced captions display.
+In ordinary rotation, landscapes fill the 4K screen using a centered crop.
+Single portraits retain their full composition against a dark surround.
+Sourced dates and places appear at lower left over a soft gradient.
 
 The importer's optional `--original-metadata` flag reads EXIF capture dates and GPS
 before resizing; install `pillow-heif` in the import environment for HEIC originals.
@@ -628,7 +628,7 @@ The index retains content identifiers across refreshes. Exclusions apply before 
 This matches exact Google content identities; edited copies with different identities and omissions from the selected exclusion collection are not automatically recognized. Any future personal-photo collage must use the same eligibility check.
 
 
-Portrait photo rotation groups two or three eligible prepared portraits side by side, using equal full-height halves when both photos can retain at least 84% of their area. Other groups keep their original proportions. Lower-left captions share a baseline and use a serif heading when available. Relative dates appear only on anniversaries. Calendar timelines place the year and, where space permits, month and day under each picture. They omit the footer and allow up to 10% vertical trim. Single portraits use a plain dark surround; landscapes retain the full-screen layout. Companion photos are counted in recent history only after successful TV selection. Grouping uses the existing queue and performs no additional downloads. `idle_photo_interval_seconds` supports a20second minimum; the pause grace and music-artwork schedule are independent. This layout is separate from a rolling-history photo collage.
+Portrait photo rotation groups two or three eligible prepared portraits side by side, using equal full-height halves when both photos can retain at least 84% of their area. Other groups keep their original proportions. Lower-left captions share a baseline and use a serif heading when available. Relative dates appear only on anniversaries. Calendar timelines place the year and, where space permits, month and day under each picture. They omit the footer and allow up to 10% vertical trim. Single portraits use a plain dark surround; landscapes retain the full-screen layout. Companion photos are counted in recent history only after successful TV selection. Grouping uses the existing queue and performs no additional downloads. `idle_photo_interval_seconds` supports a 20-second minimum; the pause grace and music-artwork schedule are independent. This layout is separate from a rolling-history photo collage.
 
 Photo captions retain the verified date and available location, adding completed years elapsed. “On this day” is used only for a matching month/day in a prior year, using the display server’s local calendar date. Future dates receive no elapsed-time claim.
 
@@ -685,6 +685,52 @@ confirmed-display counts, pair counts and the last 28 ordinary photos. Prefetche
 never increment views. Counts begin when this feature is enabled. A durable bounded
 receipt list lets the background worker retry failed history writes without double
 counting. No display history or photo analysis belongs in the public repository.
+
+### Optional photo story mix
+
+Enable the idle photo stream and offline themes above, then set
+`photo_story_mix_enabled` to `true` and restart the artwork service. Leave it
+off for the original six-picture story planner. The mix uses existing private
+annotations, capture dates and confirmed display history. No new analysis
+service, online image editor or computer running a review lab is required.
+
+| Screen | Target per 20 displays | Examples |
+| --- | ---: | --- |
+| Single | 9 | Linked details, a day in three views, less-seen photos |
+| Pair | 4 | Posed and candid, a sport in motion and at rest, recurring rituals |
+| Story | 3 | Three or four images in a spread or contact sheet |
+| Calendar | 2 | The same day ten years apart, anniversaries, a return to a sourced place |
+| Retrospective | 2 | The last 28 distinct photos from confirmed fresh selections |
+
+Count screens after the TV confirms selection. Every nine fresh screens,
+the planner can reprise the last 28 photos if all remain cached, distinct and
+eligible. A cold cache delays the first retrospective. Incomplete groups,
+unavailable metadata, small libraries and tight cache limits can change the
+mix. The worker uses the existing queue and byte budget. Missing strong
+matches yield a single photo. It never downloads an entire year to fill a wall.
+
+Most sequences span three singles. An occasional longer sequence follows
+a changing shared detail across up to seven photographs. A full year can
+occupy two story slots and a calendar slot as three consecutive four-month
+prints. Use a prefetch count of at least four for quartets. A restart keeps
+the confirmed position. Removing a photo, correcting a date or updating
+exclusions invalidates affected prints. The app checks album membership and
+exclusions again before upload and selection.
+
+The planner uses optional visual fields for people, animals, sports,
+activities, objects, scenery, subject position and caption space.
+Treat them as selection hints. No person identification or guessed place
+names are needed. A shared date does not establish a shared event. Titles
+come from fixed phrases or local recipes. Sourced place labels retain
+their original precision, including approximate names.
+
+Single photos use an open corner when indicated, otherwise a separate
+caption area. The small prints retain the full compositions. Their mats
+use muted photo colors or warm paper, with occasional monochrome display
+copies. Originals and cached source images keep their colors. The
+retrospective retains its full-bleed mosaic. The renderer can use a local
+`fonts/DejaVuSerif.ttf` with its license notice or fall back to system fonts.
+
 
 ### Private collage review lab
 

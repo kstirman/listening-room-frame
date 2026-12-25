@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25
+
+Restore movement position and whole-work duration when a player adds the work name to a movement title. Verified editions can match the complete combined title and exact duration while retaining checks for ambiguous tracks and conflicting saved IDs.
+
 ## 2026-12-24
 
 Recognize [Audirvāna processing links](SIGNAL.md#audirvāna-through-dspbridge) and optionally match them to a unique, current local recording for artwork and listening statistics. Add a Qobuz or Local Server label when the current renderer metadata supports it. Accept a shortened Studio artist credit only for a unique verified recording. Unknown-provider links still block paid generation.

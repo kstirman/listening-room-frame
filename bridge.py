@@ -747,18 +747,40 @@ class Bridge:
             return None, {}
         resolver = getattr(self, 'independent_catalog', None)
         cache = getattr(resolver, 'cache', None)
-        if cache is None:
+        incoming = ' '.join((metadata.get('title') or '').split()).casefold()
+        def prefixed_match():
+            # A renderer may join the work and movement into a single title.
+            # Compare the entire string. Never strip an arbitrary prefix.
+            if not incoming or metadata.get('version'):
+                return None, {}
+            candidates = [(key, row) for key, row in rows.items()
+                          if row.get('work') and row.get('title')
+                          and timing.seconds(row.get('duration_seconds')) == duration
+                          and ' '.join((row['work'] + ': ' + row['title']).split()).casefold() == incoming]
+            if len(candidates) == 1:
+                key, row = candidates[0]
+                if (key == str(row['_source_ordinal']) and not row.get('_catalog_track_id')
+                        and not row.get('version')):
+                    return key, row
             return None, {}
+        if cache is None:
+            return prefixed_match()
         try:
             album = cache.get('jplay', aid)
         except (OSError, ValueError, sqlite3.Error):
             return None, {}
+        if album is None:
+            return prefixed_match()
         if (not isinstance(album, dict) or album.get('album_id') != aid
-                or str(album.get('expected_tracks')) != str(len(rows))
+                or str(album.get('expected_tracks', len(rows))) != str(len(rows))
                 or not isinstance(album.get('provenance'), dict)
                 or album['provenance'].get('source') != 'JPLAY local music database'):
             return None, {}
         tracks = album.get('tracks')
+        if isinstance(tracks, dict) and len(tracks) < len(rows) and match[1] not in tracks:
+            return prefixed_match()
+        if 'expected_tracks' not in album:
+            return None, {}
         track = tracks.get(match[1]) if isinstance(tracks, dict) else None
         if not isinstance(track, dict) or timing.seconds(track.get('duration_seconds')) != duration:
             return None, {}
@@ -767,14 +789,21 @@ class Bridge:
         title = normalized(track.get('title'))
         version = normalized(track.get('version'))
         full_title = normalized(str(track.get('title')) + ' (' + track['version'] + ')') if version else title
-        incoming = normalized(metadata.get('title'))
+        accepted = {title, full_title}
+        work = normalized(track.get('work'))
+        if work:
+            accepted.update({work + ': ' + title, work + ': ' + full_title})
         if metadata.get('version') and normalized(metadata['version']) != version:
             return None, {}
-        if not title or (incoming and incoming not in {title, full_title}):
+        if not title or (incoming and incoming not in accepted and work):
             return None, {}
         candidates = [(key, row) for key, row in rows.items()
                       if timing.seconds(row.get('duration_seconds')) == duration
-                      and normalized(row.get('title')) == full_title]
+                      and normalized(row.get('title')) == full_title
+                      and (not incoming or incoming in accepted or
+                           (normalized(row.get('work')) and incoming in {
+                               normalized(row['work']) + ': ' + title,
+                               normalized(row['work']) + ': ' + full_title}))]
         # Track numbers reset on multi-disc releases. On a single disc the
         # known source position must agree even when title/timing are unique.
         if str(album.get('volumes')) == '1':

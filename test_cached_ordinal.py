@@ -12,6 +12,32 @@ class CachedOrdinalTests(unittest.TestCase):
   self.b.independent_catalog.cache.get=Mock(side_effect=lambda provider,identity:self.album if provider=='jplay' and identity=='abc' else None)
   self.b.album_page=Mock(side_effect=AssertionError('network forbidden'))
   self.m=dict(album_id='abc',object_id='qobuz/track/999',duration_seconds=200)
+ def test_work_prefix_with_cached_version(self):
+  self.album['tracks']['999']['work']='Work'
+  self.b.independent_catalog.lookup=Mock(return_value={'title':'Part Two'})
+  d=self.b.details(dict(self.m,title='Work: Part Two'))
+  self.assertEqual(d['composition']['index'],1)
+  self.assertEqual(d['composition']['durations'],[200,200])
+  self.b.album_page.assert_not_called()
+  for change in [dict(title='Other: Part Two'),dict(title='Work: Part Two',version='Studio')]:
+   self.assertEqual(self.b.reviewed_edition_match(dict(self.m,**change)),(None,{}))
+  self.album['tracks']['999']['track_number']=1
+  self.assertEqual(self.b.reviewed_edition_match(dict(self.m,title='Work: Part Two')),(None,{}))
+ def test_work_prefix_without_cached_identity(self):
+  self.album=None
+  m=dict(self.m,title='Work: Part Two (Live)')
+  self.assertEqual(self.b.reviewed_edition_match(m)[0],'2')
+  for change in [dict(title='Other: Part Two (Live)'),dict(duration_seconds=201),dict(version='Studio')]:
+   self.assertEqual(self.b.reviewed_edition_match(dict(m,**change)),(None,{}))
+  self.rows['1']['title']=self.rows['2']['title']
+  self.assertEqual(self.b.reviewed_edition_match(m),(None,{}))
+ def test_partial_index_and_provider_priority(self):
+  self.album.pop('expected_tracks')
+  m=dict(self.m,title='Work: Part Two (Live)',object_id='qobuz/track/777')
+  self.assertEqual(self.b.reviewed_edition_match(m)[0],'2')
+  self.rows['777']=self.rows.pop('1')
+  self.rows['777']['_catalog_track_id']='777'
+  self.assertEqual(self.b.reviewed_edition_match(m)[0],'777')
  def test_normal_entry_and_saved_version(self):
   self.b.independent_catalog.lookup=Mock(return_value={'title':'Part Two'})
   d=self.b.details(self.m)

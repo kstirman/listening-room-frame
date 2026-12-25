@@ -2,6 +2,8 @@
 
 ## 2026-12-25
 
+Assign [private recording IDs](RECORDING-IDS.md) to existing catalog entries and future imports. Resolve direct playback and player proxies against the same reviewed recording when their source evidence agrees.
+
 Refresh local file size and modification time after a successful library rescan even when the tags are unchanged. Direct paths and unique player metadata matches then resolve to the same reviewed record.
 
 Restore movement position and whole-work duration when a player adds the work name to a movement title. Verified editions can match the complete combined title and exact duration while retaining checks for ambiguous tracks and conflicting saved IDs.

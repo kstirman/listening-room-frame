@@ -21,6 +21,7 @@ import album_backgrounds
 import background_identity
 import artist_roster
 import listening_stats
+import recording_ids
 import timing
 import liner_notes
 import idle_photos
@@ -185,6 +186,11 @@ class Bridge:
             self.music_catalog.sync_documents(self.config, Path(__file__).parent)
         except Exception as error:
             LOG.warning('Music catalog import deferred: %s', type(error).__name__)
+        try:
+            recording_ids.install(self.music_catalog)
+        except (OSError, sqlite3.Error):
+            LOG.warning('Recording ID installation deferred')
+        self.recording_id = None
         self.backgrounds = None
         if config.get('cache_album_background') is True:
             self._prepared = album_backgrounds.PreparedBackground()
@@ -927,6 +933,7 @@ class Bridge:
         return result
 
     def details(self, metadata):
+        self.recording_id = None
         if metadata.get('source') == 'spotify':
             # Spotify's release date and artist credits do not identify recording
             # sessions or classical roles. Never send these IDs to another catalog.
@@ -958,7 +965,7 @@ class Bridge:
         if automatic:
             cache_key += (int(time.monotonic() // 10), self.auto_catalog.revision)
         if cache_key in self.detail_cache:
-            details, self._matched_resource, self._verified_release = self.detail_cache[cache_key]
+            details, self._matched_resource, self._verified_release, self.recording_id = self.detail_cache[cache_key]
             return details
         enriched = dict(metadata)
         sources = {}
@@ -973,6 +980,7 @@ class Bridge:
         local_status = None
         local_resource = None
         verified_release = None
+        row = selected = None
         managed_local = bool(self.config.get('library_root') and
                              self.music_catalog.adopted(self.config['library_root']))
         if not metadata.get('album_id') and self.config.get('library_root') and urlparse(metadata.get('resource', '')).path.startswith('/audirvana/'):
@@ -1019,6 +1027,12 @@ class Bridge:
             selected = track.rsplit('/', 1)[-1]
             row = ordered.get(selected)
             if not row:
+                try:
+                    selected = recording_ids.linked_key(self.music_catalog, metadata, ordered)
+                    row = ordered.get(selected)
+                except (OSError, ValueError, sqlite3.Error):
+                    LOG.warning('Recording ID lookup deferred')
+            if not row:
                 selected, row = self.reviewed_edition_match(metadata)
             if row:
                 enriched.update(row)
@@ -1044,7 +1058,20 @@ class Bridge:
                     enriched.setdefault('movementName', enriched['title'])
         elif metadata.get('resource') and self.config.get('library_root'):
             prefix = self.config.get('library_resource_prefix', '/minimserver/*/AudirvanaLibrary/')
-            saved_local = self.music_catalog.local(local_resource or metadata['resource'], self.config['library_root'], prefix)
+            # Use the same private recording for the direct path and a
+            # validated player proxy. Never persist a proxy URL or token.
+            resource = local_resource or metadata['resource']
+            saved_local = None
+            try:
+                self.recording_id = recording_ids.resolve(
+                    self.music_catalog, self.config, metadata, None, None, resource)
+                if self.recording_id:
+                    saved_local = recording_ids.lookup(self.music_catalog, self.config, self.recording_id)
+            except (OSError, ValueError, sqlite3.Error):
+                LOG.warning('Local recording ID lookup deferred')
+            if not saved_local:
+                self.recording_id = None
+                saved_local = self.music_catalog.local(resource, self.config['library_root'], prefix)
             if not saved_local and not local_resource and local_status is None:
                 uri = urlparse(metadata['resource'])
                 if (uri.scheme in ('http', 'https') and not uri.username and not uri.password
@@ -1080,7 +1107,18 @@ class Bridge:
         named_network = not cache_first or not (enriched.get('album') and
                         (enriched.get('artist') or enriched.get('albumArtist')) and
                         enriched.get('title') and timing.seconds(enriched.get('duration_seconds')))
-        if work_timing is None and not metadata.get('album_id') and not local_priority:
+        display_match = None
+        if (not metadata.get('album_id') and not local_priority and not local_resource
+                and (not metadata.get('resource') or urlparse(metadata['resource']).path.startswith('/audirvana/'))):
+            try:
+                display_match = recording_ids.display_match(
+                    self.music_catalog, metadata, auto_catalog.artwork_edition(metadata.get('albumArtURI')))
+                if display_match:
+                    row, work_timing = display_match
+                    enriched.update(row)
+            except (OSError, ValueError, sqlite3.Error):
+                LOG.warning('Recording display lookup deferred')
+        if not display_match and work_timing is None and not metadata.get('album_id') and not local_priority:
             try:
                 match = reviewed_catalog.lookup(metadata, self.config.get('reviewed_catalog_albums', []), self.album_page, self.music_catalog, allow_network=named_network)
                 if match:
@@ -1091,6 +1129,8 @@ class Bridge:
         catalog_status = "catalog_id" if metadata.get("album_id") and row else None
         if local_priority:
             catalog_status = local_status
+        elif display_match:
+            catalog_status = 'matched' if work_timing else 'matched_track'
         elif automatic and work_timing is None:
             match, catalog_status = self.auto_catalog.lookup(metadata) if named_network else self.auto_catalog.lookup(metadata, allow_network=False)
             if match:
@@ -1154,6 +1194,12 @@ class Bridge:
         captions = {k: v for k, v in captions.items() if v}
         if captions:
             details = dict(details or {}, **captions)
+        if not local_priority and (row or metadata.get('album_id')):
+            try:
+                self.recording_id = recording_ids.resolve(
+                    self.music_catalog, self.config, metadata, row, selected, None)
+            except (OSError, ValueError, sqlite3.Error):
+                LOG.warning('Recording identity deferred')
         if len(self.detail_cache) >= 128:
             self.detail_cache.pop(next(iter(self.detail_cache)))
         # Keep internally resolved paths out of serialized captions, history and API requests.
@@ -1164,7 +1210,7 @@ class Bridge:
         except Exception as error:
             LOG.warning('Music catalog observation deferred: %s', type(error).__name__)
         if not catalog_unavailable and (not metadata.get('album_id') or reviewed_row):
-            self.detail_cache[cache_key] = details, self._matched_resource, self._verified_release
+            self.detail_cache[cache_key] = details, self._matched_resource, self._verified_release, self.recording_id
         return details
 
     def _output(self, name):

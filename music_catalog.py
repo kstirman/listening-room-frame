@@ -521,6 +521,12 @@ class Store:
                     if old_doc != (str(p),stamp):
                         db.execute('INSERT OR REPLACE INTO documents VALUES(?,?,?,?,?)',
                                    (kind,str(p),stamp,time.time(),p.read_text()))
+        # No audio decoding while holding the catalog writer lock.
+        try:
+            import audio_identity
+            audio_identity.scan(self, root)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            LOG.warning('Audio identity scan deferred: %s',type(error).__name__)
         self.revision += 1
         return result
 
@@ -574,6 +580,9 @@ class Store:
                         continue
                     p = Path(path)
                     if not p.is_file() or (p.stat().st_size,p.stat().st_mtime_ns) != (size,mtime):
+                        import audio_identity
+                        if audio_identity.relocated(db,str(Path(root).resolve()),path,size,mtime):
+                            continue
                         return fields,None
                     candidates[path] = item
                 context = local_composition.build(candidates,str(target))

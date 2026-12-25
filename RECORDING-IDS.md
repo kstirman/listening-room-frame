@@ -14,12 +14,24 @@ A failed import rolls its IDs back too. A new file becomes eligible when the
 library scan indexes it. A first encounter with an explicit Qobuz album and
 track can also reserve an ID before a complete listing arrives.
 
-A verified local intake receipt supplies the edition and file checksum. This
-supports a move inside the same library when the verified receipt follows the
-file. Legacy files use their resolved path, size and modification time. A move,
-replacement or retag of a legacy file can create a different ID. The Frame
-checks current file details before returning a saved recording. Two identical
-metadata matches cannot select a file without more evidence.
+The library scan caches audio checksums in `metadata_audio_paths`. For FLAC
+with a nonzero STREAMINFO checksum it uses the embedded PCM checksum and
+sample format. It trusts the encoder's checksum and does not verify the stream.
+Other supported files use FFprobe and FFmpeg to hash the first decoded audio
+stream as signed 32-bit PCM with SHA-256, including sample rate and channel
+count in the lookup key. Install both tools for this fallback. These formats
+are separate namespaces. Transcoding or changing decoder behavior may affect
+a match. Checksums are evidence of audio identity, not file integrity receipts.
+
+A rescan after a tag edit or a move within one library can recover the original
+ID from the audio. A new copy alongside an existing one keeps a separate ID.
+For duplicates, prefer the same path or an unambiguous filesystem rename.
+Without sufficient evidence retain separate records. Explicitly conflicting
+edition IDs cannot be joined by audio. Keep verified intake receipts and
+publication controls in place. A failed decode, missing file or pending
+identity check does not authorize a new content link. The existing local
+locator remains available for indexed files without a checksum. A file with
+a changed checksum may have to wait for the next background library scan.
 
 A provider track is scoped to the exact release. An ordinal can be linked to
 a provider track when a verified single-disc edition and independently saved

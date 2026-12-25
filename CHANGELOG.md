@@ -2,6 +2,8 @@
 
 ## 2026-12-25
 
+Keep [local recording IDs](RECORDING-IDS.md) across retags and moves using audio checksums. Preserve separate copies when the audio is identical.
+
 Assign [private recording IDs](RECORDING-IDS.md) to existing catalog entries and future imports. Resolve direct playback and player proxies against the same reviewed recording when their source evidence agrees.
 
 Refresh local file size and modification time after a successful library rescan even when the tags are unchanged. Direct paths and unique player metadata matches then resolve to the same reviewed record.

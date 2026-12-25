@@ -5,6 +5,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+import audio_identity
 import listening_stats
 import local_composition
 import timing
@@ -71,6 +72,7 @@ WHERE m.provider='jplay' AND t.type='object' AND r.type='object'
 def install(store):
     import persistent_metadata
     with store.connect() as db:
+        audio_identity.install(db)
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='recordings_v1_ready'").fetchone():
             return
         db.executescript(persistent_metadata.SCHEMA)
@@ -169,7 +171,9 @@ def resolve(store, config, metadata, row, key, local_resource):
             found = db.execute(f"""SELECT {_LOCAL} FROM local_tracks
                 WHERE root=? AND path=? AND size=? AND mtime=?""",
                 (str(root),str(path),stat.st_size,stat.st_mtime_ns)).fetchone()
-            return _get(db,'file',str(root),found[0]) if found else None
+            if not found:
+                return None
+            return audio_identity.current(db,root,path) or _get(db,'file',str(root),found[0])
         album = metadata.get('album_id')
         if album:
             return _edition(db,album,key,provider(metadata),row or {})
@@ -194,12 +198,14 @@ def lookup(store, config, rid):
             where, args = (' AND path=?', (parts[0],)) if len(parts) == 3 else ('', ())
             files = db.execute(f"""SELECT path,size,mtime FROM local_tracks
                 WHERE root=?{where} AND {_LOCAL}=?""", (scope,*args,locator)).fetchall()
+            files.extend(audio_identity.paths(db,scope,rid))
             current = []
-            for name,size,mtime in files:
+            for name,size,mtime in set(files):
                 path = Path(name)
                 if path.is_relative_to(scope) and path.is_file():
                     stat = path.stat()
-                    if (stat.st_size,stat.st_mtime_ns) == (size,mtime):
+                    if ((stat.st_size,stat.st_mtime_ns) == (size,mtime)
+                            and audio_identity.current(db,scope,path) in (None,rid)):
                         current.append(path)
             if len(current) != 1:
                 return None

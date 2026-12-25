@@ -109,6 +109,14 @@ class SharedCatalogTests(unittest.TestCase):
                 self.assertEqual(store.match_local(tags,root,prefix)[1],'local_ambiguous')
                 (root/'two.flac').unlink();p.write_bytes(b'changed')
                 self.assertEqual(store.match_local(tags,root,prefix)[1],'local_unmatched')
+                # A fresh probe may return identical tags after the file changes.
+                self.assertEqual(store.sync_library(root)['probed'],1)
+                self.assertEqual(store.sync_library(root)['probed'],0)
+                direct=store.local('http://local.invalid/music/one.flac',root,prefix)
+                proxy,status=store.match_local(tags,root,prefix)
+                self.assertEqual(status,'local_matched')
+                self.assertEqual(proxy[1],direct[0])
+                self.assertEqual(direct[0]['recordingDate'],'1952')
 
     def test_reviewed_liner_wins_over_web_credits(self):
         with tempfile.TemporaryDirectory() as tmp:

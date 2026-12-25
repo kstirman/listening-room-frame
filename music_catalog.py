@@ -500,7 +500,7 @@ class Store:
                     payload = json.dumps({'tags':tags,'fields':fields,
                         'reviewed':reviewed.get(name,{}),'overrides':overrides.get(name,{}),
                         'source':str(p),'review_source':str(reviewed_path),'override_source':str(overrides_path)})
-                    if old and old[2] == payload:
+                    if old and not probed and old[2] == payload:
                         result['saved'] += 1
                         continue
                     db.execute('INSERT OR REPLACE INTO local_tracks VALUES(?,?,?,?,?)', (str(p),str(root),stat.st_size,stat.st_mtime_ns,payload))
